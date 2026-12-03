@@ -18,9 +18,9 @@
             <Border Name="TitleBar" Background="#202224" BorderBrush="#151618" BorderThickness="0,0,0,1">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <Button Name="Minimize" Style="{StaticResource TitleButton}" Content="−" ToolTip="最小化" AutomationProperties.Name="最小化"/>
-                        <Button Name="Maximize" Style="{StaticResource TitleButton}" Content="□" ToolTip="最大化或还原" AutomationProperties.Name="最大化或还原"/>
-                        <Button Name="Close" Style="{StaticResource TitleButton}" Content="×" ToolTip="关闭工作区" AutomationProperties.Name="关闭工作区"/>
+                        <Button Name="Minimize" Style="{StaticResource TitleButton}" Content="−" ToolTip="{DynamicResource 'ui.最小化'}" AutomationProperties.Name="{DynamicResource 'ui.最小化'}"/>
+                        <Button Name="Maximize" Style="{StaticResource TitleButton}" Content="□" ToolTip="{DynamicResource 'ui.最大化或还原'}" AutomationProperties.Name="{DynamicResource 'ui.最大化或还原'}"/>
+                        <Button Name="Close" Style="{StaticResource TitleButton}" Content="×" ToolTip="{DynamicResource 'ui.关闭工作区'}" AutomationProperties.Name="{DynamicResource 'ui.关闭工作区'}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
                         <Border Background="#ADBFD3" Width="16" Height="13" CornerRadius="1" Margin="0,0,9,0">
@@ -40,7 +40,7 @@
                     <Grid.RowDefinitions><RowDefinition Height="33"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <DockPanel Background="#292B2D" LastChildFill="True">
                         <TextBlock DockPanel.Dock="Right" Name="Position" Foreground="#B5B8BD" Margin="8,0,12,0"/>
-                        <TextBlock Name="FileName" Text="照片预览" Foreground="#E2E4E7" FontWeight="SemiBold" Margin="12,0,6,0" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Name="FileName" Text="{DynamicResource 'ui.照片预览'}" Foreground="#E2E4E7" FontWeight="SemiBold" Margin="12,0,6,0" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                     <Border Name="Stage" Grid.Row="1" Background="#242628" ClipToBounds="True" Padding="12">
                         <Grid>
@@ -52,23 +52,23 @@
                             </Grid>
                             <Border Name="ReferenceLine" Width="1" HorizontalAlignment="Left" Background="White"
                                     Visibility="Collapsed" IsHitTestVisible="False"/>
-                            <TextBlock Name="Empty" Text="在 Lightroom Classic 中选择照片" HorizontalAlignment="Center"
+                            <TextBlock Name="Empty" Text="{DynamicResource 'ui.在 Lightroom Classic 中选择照片'}" HorizontalAlignment="Center"
                                        VerticalAlignment="Center" Foreground="#9EA2A8"/>
                         </Grid>
                     </Border>
                     <Border Grid.Row="2" Background="#292B2D" Padding="8,6">
                         <StackPanel>
                             <WrapPanel>
-                                <Button Name="Previous" Content="‹" Width="29" Margin="0,0,3,2" ToolTip="上一张 (←)"/>
-                                <Button Name="Next" Content="›" Width="29" Margin="0,0,10,2" ToolTip="下一张 (→)"/>
-                                <Button Name="Fit" Content="适合" Margin="0,0,3,2" ToolTip="适合窗口"/>
-                                <Button Name="Loupe" Content="100%" Margin="0,0,12,2" ToolTip="原尺寸局部"/>
-                                <Button Name="After" Content="成片" Margin="0,0,3,2"/>
-                                <Button Name="Before" Content="原图" Margin="0,0,3,2" ToolTip="LrC 基础调整后的照片"/>
-                                <Button Name="Split" Content="分割" Margin="0,0,12,2"/>
-                                <Button Name="Pin" Content="固定为 A" IsEnabled="False" Margin="0,0,6,2"/>
-                                <Button Name="Histogram" Content="直方图" Margin="0,0,3,2"/>
-                                <Button Name="Refresh" Content="刷新预览" Margin="0,0,0,2"/>
+                                <Button Name="Previous" Content="‹" Width="29" Margin="0,0,3,2" ToolTip="{DynamicResource 'ui.上一张 (←)'}"/>
+                                <Button Name="Next" Content="›" Width="29" Margin="0,0,10,2" ToolTip="{DynamicResource 'ui.下一张 (→)'}"/>
+                                <Button Name="Fit" Content="{DynamicResource 'ui.适合'}" Margin="0,0,3,2" ToolTip="{DynamicResource 'ui.适合窗口'}"/>
+                                <Button Name="Loupe" Content="100%" Margin="0,0,12,2" ToolTip="{DynamicResource 'ui.原尺寸局部'}"/>
+                                <Button Name="After" Content="{DynamicResource 'ui.成片'}" Margin="0,0,3,2"/>
+                                <Button Name="Before" Content="{DynamicResource 'ui.原图'}" Margin="0,0,3,2" ToolTip="{DynamicResource 'ui.LrC 基础调整后的照片'}"/>
+                                <Button Name="Split" Content="{DynamicResource 'ui.分割'}" Margin="0,0,12,2"/>
+                                <Button Name="Pin" Content="{DynamicResource 'ui.固定为 A'}" IsEnabled="False" Margin="0,0,6,2"/>
+                                <Button Name="Histogram" Content="{DynamicResource 'ui.直方图'}" Margin="0,0,3,2"/>
+                                <Button Name="Refresh" Content="{DynamicResource 'ui.刷新预览'}" Margin="0,0,0,2"/>
                             </WrapPanel>
                         </StackPanel>
                     </Border>
@@ -77,23 +77,27 @@
                 <Border Grid.Column="2" Background="#303235">
                     <ScrollViewer Name="RailScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Name="Rail">
+                            <DockPanel Margin="12,6">
+                                <TextBlock DockPanel.Dock="Left" Text="语言 / Language" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <ComboBox Name="WorkspaceLanguage" AutomationProperties.Name="语言 / Language"/>
+                            </DockPanel>
                             <Border Name="HistogramPanel" Visibility="Collapsed" Background="#252729" Padding="10,6">
-                                <StackPanel><TextBlock Text="RGB 直方图" Foreground="#B5B8BD"/>
+                                <StackPanel><TextBlock Text="{DynamicResource 'ui.RGB 直方图'}" Foreground="#B5B8BD"/>
                                     <Image Name="Chart" Stretch="Uniform" Height="68" RenderOptions.BitmapScalingMode="HighQuality"/>
                                 </StackPanel>
                             </Border>
                             <StackPanel Margin="12,0">
                                 <StackPanel Name="CompareTools" Visibility="Collapsed" Margin="0,6">
-                                    <TextBlock Text="左 A · 固定成片　　右 B · 当前配方"/>
+                                    <TextBlock Text="{DynamicResource 'ui.左 A · 固定成片　　右 B · 当前配方'}"/>
                                     <Slider Name="ComparePosition" Minimum="0" Maximum="100" Value="50" IsMoveToPointEnabled="True"/>
                                 </StackPanel>
                                 <DockPanel Name="DividerRow" Visibility="Collapsed">
-                                    <TextBlock DockPanel.Dock="Left" Text="分割位置" Margin="0,0,12,0"/>
+                                    <TextBlock DockPanel.Dock="Left" Text="{DynamicResource 'ui.分割位置'}" Margin="0,0,12,0"/>
                                     <Slider Name="Divider" Minimum="0" Maximum="100" Value="50" IsMoveToPointEnabled="True"/>
                                 </DockPanel>
                                 <Grid Name="RoiRow" Visibility="Collapsed">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="中心 X" Margin="0,0,7,0"/><Slider Name="RoiX" Grid.Column="1" Minimum="0" Maximum="100" Value="50" IsMoveToPointEnabled="True"/>
+                                    <TextBlock Text="{DynamicResource 'ui.中心 X'}" Margin="0,0,7,0"/><Slider Name="RoiX" Grid.Column="1" Minimum="0" Maximum="100" Value="50" IsMoveToPointEnabled="True"/>
                                     <TextBlock Text="Y" Grid.Column="2" Margin="10,0,7,0"/><Slider Name="RoiY" Grid.Column="3" Minimum="0" Maximum="100" Value="50" IsMoveToPointEnabled="True"/>
                                 </Grid>
                             </StackPanel>
@@ -103,8 +107,8 @@
             </Grid>
             <Border Grid.Row="2" Background="#242628" BorderBrush="#161719" BorderThickness="0,1,0,1" Padding="8,4">
                 <DockPanel>
-                    <Button Name="BackPage" DockPanel.Dock="Left" Content="‹" Width="23" ToolTip="上一页缩略图"/>
-                    <Button Name="NextPage" DockPanel.Dock="Right" Content="›" Width="23" ToolTip="下一页缩略图"/>
+                    <Button Name="BackPage" DockPanel.Dock="Left" Content="‹" Width="23" ToolTip="{DynamicResource 'ui.上一页缩略图'}"/>
+                    <Button Name="NextPage" DockPanel.Dock="Right" Content="›" Width="23" ToolTip="{DynamicResource 'ui.下一页缩略图'}"/>
                     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="4,0">
                         <StackPanel Name="Filmstrip" Orientation="Horizontal"/>
                     </ScrollViewer>
@@ -113,12 +117,12 @@
             <Border Grid.Row="3" Background="#202224" Padding="11,5">
                 <DockPanel>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                        <Button Name="Queue" Content="导出记录" Margin="0,0,5,0"/>
-                        <Button Name="Stop" Content="本项后停止" Margin="0,0,8,0" IsEnabled="False"/>
-                        <Button Name="Export" Content="导出当前照片" Style="{StaticResource ExportButton}"
+                        <Button Name="Queue" Content="{DynamicResource 'ui.导出记录'}" Margin="0,0,5,0"/>
+                        <Button Name="Stop" Content="{DynamicResource 'ui.本项后停止'}" Margin="0,0,8,0" IsEnabled="False"/>
+                        <Button Name="Export" Content="{DynamicResource 'ui.导出当前照片'}" Style="{StaticResource ExportButton}"
                                 FontWeight="SemiBold" MinWidth="100" IsEnabled="False"/>
                     </StackPanel>
-                    <TextBlock Name="Status" Text="正在读取照片…" TextTrimming="CharacterEllipsis" Foreground="#B4B7BB" Margin="0,0,8,0"/>
+                    <TextBlock Name="Status" Text="{DynamicResource 'ui.正在读取照片…'}" TextTrimming="CharacterEllipsis" Foreground="#B4B7BB" Margin="0,0,8,0"/>
                 </DockPanel>
             </Border>
         </Grid>

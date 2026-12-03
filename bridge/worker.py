@@ -24,6 +24,12 @@ from bridge.recipe import Physical, parse_recipe, make_params
 _last_proof = None
 
 
+@lru_cache(maxsize=1)
+def negative_cache():
+    from bridge.negative_cache import NegativeCache
+    return NegativeCache()
+
+
 def configure_runtime():
     cache = ROOT / ".cache"
     for key, folder in {
@@ -82,6 +88,10 @@ def read_input(path, expected_space="srgb"):
     import numpy as np
     import tifffile
 
+    # A large Cineon, direct-scan or fast-color job may follow a reprint.
+    # Release any over-budget negatives before allocating its input pixels.
+    if negative_cache.cache_info().currsize:
+        negative_cache().trim()
     with tifffile.TiffFile(path) as photo:
         page = photo.pages[0]
         tag = page.tags.get(34675)
@@ -149,14 +159,20 @@ def render(args, catalog):
         raise ValueError("JPEG quality must be between 1 and 100.")
     if args.draft and not args.display_proof:
         raise ValueError("Draft rendering requires a display proof.")
+    stock_swatch = getattr(args, "stock_swatch", False)
+    if stock_swatch and (not args.fast_color or args.cineon or args.pair_input or args.display_proof):
+        raise ValueError("A stock swatch requires a single fast-color frame.")
     if not 0 < args.frame_fraction <= 1:
         raise ValueError("frame-fraction must be > 0 and <= 1.")
+    origin = (getattr(args, "grain_x", 0), getattr(args, "grain_y", 0))
+    if min(origin) < 0:
+        raise ValueError("Grain coordinates must be nonnegative.")
     if args.output.exists() and args.collision != "overwrite":
         raise FileExistsError(f"Output exists: {args.output}")
     src = print_output.colour_name(args.input_space)
     dst = print_output.colour_name(args.output_space)
 
-    def frame(path, ev, film, paper, recipe, mode, diagnostic_path=None):
+    def frame(path, ev, film, paper, recipe, mode, grain_key, grain_origin, diagnostic_path=None):
         paper = resolve_paper(catalog, film, paper)
         physical, post = parse_recipe(json.loads(recipe))
         rgb = read_input(path, args.input_space)
@@ -170,9 +186,14 @@ def render(args, catalog):
             with new_output(diagnostic_path) as tmp:
                 tmp.write_text("".join(f"{k}\t{v:.6f}\n" for k, v in values.items()), encoding="utf-8")
         rgb = grade.placement(rgb, post, src)
+        grain_seed = 0
+        if grain_key and (args.cineon or mode != "fast-color"):
+            from bridge.grain_noise import photo_seed
+            grain_seed = photo_seed(grain_key)
         if args.cineon:
             try:
-                result = cineon_renderer(film,paper,physical,src,dst,args.frame_fraction)(rgb)
+                scan = cineon_renderer(film, paper, physical, src, dst, args.frame_fraction)
+                result = scan(rgb, grain_seed=grain_seed, origin=grain_origin)
             except Exception:
                 cineon_renderer.cache_clear()
                 raise
@@ -181,11 +202,15 @@ def render(args, catalog):
             return result, False
         if mode == "fast-color":
             from bridge.fast_color import apply
-            result = apply(rgb, film, paper, physical, src, dst)
+            result = apply(rgb, film, paper, physical, src, dst, thumbnail=stock_swatch)
         else:
             try:
-                result = simulator(film, paper, mode == "preview", physical, src,
-                                   dst, args.frame_fraction).process(rgb)
+                engine = simulator(film, paper, mode == "preview", physical, src, dst, args.frame_fraction)
+                if not physical.scan and catalog["film"][film]["type"] == "negative":
+                    result = negative_cache().render(engine, rgb, film, physical, src, mode,
+                                                     args.frame_fraction, grain_seed, grain_origin)
+                else:
+                    result = engine.process(rgb, grain_seed=grain_seed, origin=grain_origin)
             except Exception:
                 # Discard partially populated engine caches after a failed frame.
                 simulator.cache_clear()
@@ -198,12 +223,14 @@ def render(args, catalog):
         return grade.grade(result, post, dst), printed
 
     mode = "fast-color" if args.fast_color else "preview" if args.preview else "full"
+    grain_key = getattr(args, "grain_key", "")
     proof_key = None
     if args.display_proof and not args.pair_input:
         stat = args.input.stat()
         proof_key = (args.input.resolve(), stat.st_ino, stat.st_mtime_ns, stat.st_size,
                      args.film, args.paper, args.recipe, mode, args.input_space, args.output_space,
-                     args.frame_fraction, args.first_ev, args.cineon, args.draft, bool(args.diagnostics))
+                     args.frame_fraction, args.first_ev, args.cineon, args.draft, bool(args.diagnostics),
+                     grain_key, origin)
     if proof_key is not None and _last_proof is not None and _last_proof[0] == proof_key:
         _, result, printed, diagnostics = _last_proof
         if args.diagnostics:
@@ -211,7 +238,8 @@ def render(args, catalog):
                 tmp.write_bytes(diagnostics)
     else:
         _last_proof = None
-        result, printed = frame(args.input, args.first_ev, args.film, args.paper, args.recipe, mode, args.diagnostics)
+        result, printed = frame(args.input, args.first_ev, args.film, args.paper, args.recipe, mode,
+                                grain_key, origin, args.diagnostics)
         if proof_key is not None and result.nbytes <= 128 * 1024 * 1024:
             diagnostics = args.diagnostics.read_bytes() if args.diagnostics else None
             _last_proof = (proof_key, result, printed, diagnostics)
@@ -219,7 +247,7 @@ def render(args, catalog):
     if args.pair_input:
         second, mate_printed = frame(args.pair_input, args.second_ev, args.pair_film or args.film,
                                      args.pair_paper or args.paper, args.pair_recipe or args.recipe,
-                                     args.pair_mode or mode)
+                                     args.pair_mode or mode, getattr(args, "pair_grain_key", ""), (0, 0))
         printed = printed and mate_printed
     print_output.publish(args.output, result, args, second=second, printed=printed)
 
@@ -240,6 +268,11 @@ def main():
     job.add_argument("--recipe", default="{}")
     job.add_argument("--diagnostics", type=Path)
     job.add_argument("--frame-fraction", type=float, default=1.0)
+    job.add_argument("--grain-key", default="")
+    job.add_argument("--pair-grain-key", default="")
+    job.add_argument("--grain-x", type=int, default=0)
+    job.add_argument("--grain-y", type=int, default=0)
+    job.add_argument("--stock-swatch", action="store_true")
     print_output.add_arguments(job)
     inspection.configure_parser(commands)
     modes = job.add_mutually_exclusive_group()

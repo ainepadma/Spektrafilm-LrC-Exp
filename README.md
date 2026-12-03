@@ -1,14 +1,28 @@
 # Spektrafilm LrC-Exp
 
-在 Windows 上用 Lightroom Classic 完成选片和基础调整，再在横向工作区内选择胶片、印相、检查细节并批量导出。当前发布版本为 **0.6.0**。工作区使用 Windows PowerShell 5.1 和 WPF。
+**简体中文** · [English](README.en.md)
 
-![Spektrafilm 横向工作区。左侧为咖啡样片的暖白留边预览，右侧选择胶片与相纸，底部胶片条显示三张照片。](docs/images/workspace.png)
+在 Windows 上用 Lightroom Classic 完成选片和基础调整，再在横向工作区内选择胶片、印相、检查细节并批量导出。当前发布版本为 **0.7.0**。工作区使用 Windows PowerShell 5.1 和 WPF。
 
-图中使用 Kodak Portra 400 和 Kodak Portra Endura 相纸，右栏的「留白 / 短边 %」设为 3.5。
+![中文工作区。右栏顶部的「语言 / Language」选中「跟随 Lightroom Classic」，下方选择胶片与相纸，左侧显示暖白留边的咖啡照片。](docs/images/workspace.png)
+
+图中为 0.7.0 的中文界面。成片使用 Kodak Portra 400 和 Kodak Portra Endura 相纸，留白宽度为短边的 3.5%。
+
+## 0.7.0 新功能
+
+**界面语言。** 首次打开时，工作区跟随 Lightroom Classic 的界面语言。LrC 使用中文时显示简体中文，使用其他语言时显示英文。在右栏顶部的「语言 / Language」选择「简体中文」或「English」即可切换，插件会记住选择。选回「跟随 Lightroom Classic」可恢复自动切换。LrC 菜单中的插件入口跟随 LrC 自身的语言。
+
+在右栏「胶片与相纸」展开「胶片试样」或「相纸试样」，可以用当前照片比较外观。滚动时只加载可见的卡片，点击卡片后左侧会按当前配方生成成片。比较胶片时沿用当前相纸。跨彩色和黑白时会匹配兼容相纸，反转片采用直扫。试样使用快速色彩，颗粒、光晕、纸边和水印在左侧成片中查看。
+
+![中文工作区展开「胶片试样」。语言选择器下方显示同一张咖啡照片的 HP5 Plus、Gold 200 和 Portra 400 试样，左侧为选中的 Portra 400 暖白留边成片。](docs/images/stock-swatches.png)
+
+完整模拟可以暂存显影后的底片。换相纸、调整印相亮度或滤色时可直接重新印相。每个渲染进程最多暂存两张，按 Windows 可用物理内存调整，合计上限为 1.5 GiB。33 MP 底片约占 755 MiB。内存不足时会释放缓存并直接完成渲染。LrC 生成中间 TIFF 的时间仍计入导出记录。
+
+100% 局部检查和完整导出按同一张照片的原图坐标生成胶片颗粒。可在「100%」下移动取样区域检查重叠纹理。比较时使用相同胶片配方和原始导出尺寸。
 
 ## 安装与更新
 
-下载并完整解压 Windows x64 发布包。打开解压后的 `Spektrafilm-LrC-Exp` 文件夹，在 PowerShell 中运行安装脚本。首次安装需要联网下载 Python 3.13 和渲染依赖。[下载 v0.6.0 Windows x64 发布包](https://github.com/ainepadma/Spektrafilm-LrC-Exp/releases/download/v0.6.0/Spektrafilm-LrC-Exp-v0.6.0-Windows-x64.zip)
+下载并完整解压 Windows x64 发布包。打开解压后的 `Spektrafilm-LrC-Exp` 文件夹，在 PowerShell 中运行安装脚本。首次安装需要联网下载 Python 3.13 和渲染依赖。[下载 v0.7.0 Windows x64 发布包](https://github.com/ainepadma/Spektrafilm-LrC-Exp/releases/download/v0.7.0/Spektrafilm-LrC-Exp-v0.7.0-Windows-x64.zip)
 
 ```powershell
 .\scripts\setup.ps1
@@ -16,7 +30,7 @@
 
 需要代理时可向脚本传入 `-Proxy http://127.0.0.1:端口`。在 LrC 的「文件 → 增效工具管理器」添加 `Spektrafilm.lrplugin`，保留它与 `workspace`、`assets`、`bridge`、`.venv` 的相对位置。通过「文件 → 增效工具选项（Plug-in Extras）→ Spektrafilm · 胶片模拟」打开浮窗。
 
-从 0.4.x 或更早版本升级时，关闭旧浮窗，在增效工具管理器选中插件并重新加载即可。原有的项目 Python 环境可继续使用。首次导出可能编译 CPU 内核；安装脚本也可以提前完成编译。
+升级时先关闭旧工作区。若将新版解压到原安装目录，请在增效工具管理器中重新加载插件；若解压到新位置，请添加新位置的插件。首次导出可能编译 CPU 内核，安装脚本也可以提前完成编译。
 
 ## 横向工作区
 
@@ -101,6 +115,14 @@ Python 测试使用合成图验证物理配方、黑白响应、局部检查、�
 
 模拟引擎由 Andrea Volpato 开发，项目依赖固定在提交 `3bb2c2d`。[spektrafilm](https://github.com/andreavolpato/spektrafilm)
 
+感谢 jphsmuszxdwsqhndgvg 分享 v0.6.0 的英文翻译。[issue #1](https://github.com/ainepadma/Spektrafilm-LrC-Exp/issues/1)
+
 扩展胶片与相纸数据取自 SpektraLab Windows 1.3.1 固定提交 `ee800f7`，原始 JSON 与来源说明位于 `assets/stocks`。其中 CineStill 800T 复用 Vision3 500T 数据并按该配置调整防光晕层；四款黑白片与 Ilford 相纸使用该版本的独立产品数据。[上游数据与署名](https://github.com/YZH2006517/SpektraLab-Windows-NANATATA/blob/ee800f74bb621019969cf1da1d828e61ed08e944/engine/resources_product/NOTICE.md)
 
 LrC 集成使用 Adobe Lightroom Classic SDK。[Adobe 开发文档](https://developer.adobe.com/lightroom-classic/)
+
+## 许可证
+
+ainepadma 以 MIT 许可证授权本项目中由其创作的代码和文档，包括 Lightroom Classic 插件、工作区界面及渲染桥接层中的原创部分。这项授权也覆盖上述内容在 v0.6.0 中的版本。分发这些内容的副本或实质性部分时，请保留版权声明和 MIT 许可声明。[MIT 许可证全文](LICENSE) · [v0.6.0 源码](https://github.com/ainepadma/Spektrafilm-LrC-Exp/tree/v0.6.0)
+
+第三方材料沿用各自的条款。spektrafilm 引擎采用 GPLv3，随引擎提供的原始胶片与相纸配置及其直接衍生的 LUT 采用 CC BY-SA 4.0。分发包含引擎的版本时，也须遵守引擎的许可。仓库随附的 SpektraLab 扩展数据请参阅其来源说明与各配置的元数据。示例照片的来源和使用条款见上方「验证与来源」。[引擎许可](https://github.com/andreavolpato/spektrafilm/blob/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc/LICENSE) · [配置与 LUT 许可](https://github.com/andreavolpato/spektrafilm/blob/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc/SPEKTRAFILM_LICENSE.txt) · [SpektraLab 数据来源说明](assets/stocks/NOTICE.md)

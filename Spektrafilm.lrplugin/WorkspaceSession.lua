@@ -1,3 +1,4 @@
+local T = require("Language").t
 -- A single project-local WPF endpoint. Each window gets a new immutable inbox:
 -- no network listener, inherited selection, or replay of a previous window's events.
 local LrDate = import "LrDate"
@@ -48,12 +49,12 @@ local function beat(w)
     LrFileUtils.delete(pulse)
 end
 
-function Workspace.open()
+function Workspace.open(language)
     local runtime=child(root,".runtime")
     local parent=child(runtime,"workspaces")
     local logs=child(runtime,"logs")
     local main=child(child(root,"workspace"),"Main.ps1")
-    if LrFileUtils.exists(main)~="file" then error("缺少工作台程序："..main,0) end
+    if LrFileUtils.exists(main)~="file" then error(T("缺少工作台程序：%s",main),0) end
     mkdir(parent); mkdir(logs)
     local path=newFolder(parent,string.format("window-%.0f",LrDate.currentTime()*1000))
     local w={path=path,sequence=0,received=0,assets=0}
@@ -62,9 +63,9 @@ function Workspace.open()
     w.started=LrDate.currentTime()
     beat(w)
     LrTasks.startAsyncTask(function()
-        local _,code=LrTasks.pcall(powershell,{main,path,w.log},{
+        local _,code=LrTasks.pcall(powershell,{main,path,w.log,language=="zh" and "zh" or "en"},{
             "$ErrorActionPreference='Stop'", "$q=[char]34",
-            "$a='-NoProfile -NonInteractive -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File '+$q+$v[0]+$q+' -Session '+$q+$v[1]+$q",
+            "$a='-NoProfile -NonInteractive -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File '+$q+$v[0]+$q+' -Session '+$q+$v[1]+$q+' -Language '+$v[3]",
             "$p=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $a "..
                 "-WindowStyle Hidden -RedirectStandardError $v[2] -RedirectStandardOutput ($v[2]+'.out') -PassThru",
             "$handle=$p.Handle", "$stop=[IO.Path]::Combine($v[1],'stop')",
@@ -89,12 +90,12 @@ function Workspace.open()
 end
 
 function Workspace.stage(w, leaf, bytes)
-    assert(type(bytes)=="string" and #bytes>0,"Invalid workspace image")
-    assert(type(leaf)=="string" and leaf:match("%.[A-Za-z0-9]+$"),"Expected image extension")
+    assert(type(bytes)=="string" and #bytes>0,T("工作区图像无效。"))
+    assert(type(leaf)=="string" and leaf:match("%.[A-Za-z0-9]+$"),T("缺少图像扩展名。"))
     if w.closed or w.exited then return nil end
     w.assets=w.assets+1
     local ext=leaf:match("(%.[A-Za-z0-9]+)$"):lower()
-    assert(ext==".jpg" or ext==".jpeg" or ext==".png","Unsupported workspace image")
+    assert(ext==".jpg" or ext==".jpeg" or ext==".png",T("工作区仅支持 JPEG 或 PNG 图像。"))
     local file=child(child(w.path,"assets"),string.format("image-%08d",w.assets)..ext)
     writePacket(file,bytes,".payload")
     return file
@@ -119,7 +120,7 @@ function Workspace.publish(w,state)
         end
     end)
     w.publishing=false
-    if not ok then w.problem=tostring(reason).."。日志："..w.log; error(w.problem,0) end
+    if not ok then w.problem=T("%s。日志：%s",tostring(reason),w.log); error(w.problem,0) end
 end
 
 function Workspace.focus(w)
@@ -133,9 +134,9 @@ end
 function Workspace.status(w)
     if w.problem then return w.problem end
     if w.exited and not w.redirected and not LrFileUtils.exists(child(w.path,"redirected")) then
-        if w.exitCode~="0" then return "工作台进程已退出 ("..w.exitCode..")。日志："..w.log end
+        if w.exitCode~="0" then return T("工作台进程已退出 (%s)。日志：%s",w.exitCode,w.log) end
         if not w.closed and not w.ready and not LrFileUtils.exists(child(w.path,"ready")) then
-            return "工作台程序在窗口就绪前退出。日志："..tostring(w.log)
+            return T("工作台程序在窗口就绪前退出。日志：%s",tostring(w.log))
         end
     end
 end
@@ -156,7 +157,7 @@ function Workspace.poll(w,dispatch)
             local success,result=LrTasks.pcall(function()
                 local event=Json.decode(LrFileUtils.readFile(eventFile))
                 assert(type(event)=="table" and event.id==id and type(event.action)=="string",
-                       "Invalid workspace event")
+                       T("工作区事件无效。"))
                 return dispatch(event.action,event.payload or {},id)
             end)
             if w.closed then break end
@@ -171,7 +172,7 @@ function Workspace.poll(w,dispatch)
         end
     end)
     w.polling=false
-    if not ok then w.problem=errorMessage(reason).."。日志："..w.log; return false end
+    if not ok then w.problem=T("%s。日志：%s",errorMessage(reason),w.log); return false end
     w.redirected=LrFileUtils.exists(child(w.path,"redirected")) and true
     if w.exited or LrFileUtils.exists(child(w.path,"closed")) or w.redirected then
         -- Closing flushes pending range/text edits before emitting the marker.
@@ -182,7 +183,7 @@ function Workspace.poll(w,dispatch)
     if not w.ready then
         w.ready=LrFileUtils.exists(child(w.path,"ready")) and true
         if not w.ready and LrDate.currentTime()-w.started>90 then
-            w.problem="工作台启动超时。日志："..w.log
+            w.problem=T("工作台启动超时。日志：%s",w.log)
             return false
         end
     end

@@ -4,6 +4,7 @@ The spectral printing-density read and neutral wedge follow SpektraLab's RFC-028
 Input is the film development tap, before the print or display rendering stages.
 """
 from copy import deepcopy
+from bridge.physical import PhysicalSimulator
 
 import colour
 import numpy as np
@@ -94,10 +95,10 @@ def build_renderer(params):
     matrix=fit_matrix(params) if params.film.info.channel_model != "bw" else np.eye(3)
     abscissas=np.maximum.accumulate(wedge_density.astype(np.float64),axis=0)+np.arange(len(stops))[:,None]*1e-10
     floor=10**positive_log[0]
-    pipeline=SimulationPipeline(params)
+    film=PhysicalSimulator(params)
 
-    def render_frame(rgb):
-        cmy=pipeline.process(rgb,collect="cmy_film")
+    def render_frame(rgb, grain_seed=0, origin=(0, 0)):
+        cmy=film.develop(rgb, grain_seed, origin)
         result=np.empty(cmy.shape,dtype=np.float32)
         # Spectral transmission and matrix conversion use double precision but
         # need only a small row band at a time after collecting the film tap.

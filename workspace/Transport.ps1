@@ -1,4 +1,4 @@
-# File transport for the WPF workspace. This file is dot-sourced by Main.ps1.
+﻿# File transport for the WPF workspace. This file is dot-sourced by Main.ps1.
 $script:WorkspaceBus = $null
 $script:WorkspaceUtf8 = [Text.UTF8Encoding]::new($false,$true)
 
@@ -18,7 +18,7 @@ function Test-WorkspacePacket([string]$Path) {
 
 function Read-WorkspaceBytes([string]$Path) {
     if ([IO.File]::Exists($Path)) { return ,([IO.File]::ReadAllBytes($Path)) }
-    if (-not [IO.Directory]::Exists([IO.Path]::Combine($Path,'complete'))) { throw 'Incomplete workspace packet.' }
+    if (-not [IO.Directory]::Exists([IO.Path]::Combine($Path,'complete'))) { throw [IO.InvalidDataException]::new((Get-UiText '工作区数据包不完整。')) }
     $chunks = [IO.Directory]::GetDirectories($Path)
     [Array]::Sort($chunks,[StringComparer]::Ordinal)
     $text = [Text.StringBuilder]::new()
@@ -27,7 +27,7 @@ function Read-WorkspaceBytes([string]$Path) {
         $name = [IO.Path]::GetFileName($dir)
         if ($name -eq 'complete') { continue }
         if ($name -cnotmatch '^([0-9]{8})_([A-Za-z0-9_=-]{1,112})$' -or [int]$Matches[1] -ne $next) {
-            throw 'Invalid workspace packet fragment.'
+            throw [IO.InvalidDataException]::new((Get-UiText '工作区数据包片段无效。'))
         }
         $null = $text.Append($Matches[2])
         $next = $text.Length + 1
@@ -48,7 +48,7 @@ function Remove-WorkspacePacket([string]$Path) {
 function Send-WorkspaceAction([string]$Action, $Payload) {
     $bus = $script:WorkspaceBus
     if (-not $bus -or $bus.Closing) { return }
-    if ([string]::IsNullOrWhiteSpace($Action)) { throw 'Missing workspace action.' }
+    if ([string]::IsNullOrWhiteSpace($Action)) { throw [IO.InvalidDataException]::new((Get-UiText '缺少工作区操作。')) }
     if ($null -eq $Payload) { $Payload = @{} }
     $next = $bus.Sent + 1
     $record = @{id=$next; action=$Action; payload=$Payload} | ConvertTo-Json -Depth 64 -Compress -ErrorAction Stop
@@ -63,7 +63,7 @@ function Sync-WorkspaceAssets($Bus) {
     foreach ($packet in [IO.Directory]::GetDirectories($folder,'*.payload')) {
         if (-not (Test-WorkspacePacket $packet)) { continue }
         $name = [IO.Path]::GetFileName($packet)
-        if ($name -cnotmatch '^image-[0-9]{8}\.(png|jpeg|jpg)\.payload$') { throw 'Invalid staged image.' }
+        if ($name -cnotmatch '^image-[0-9]{8}\.(png|jpeg|jpg)\.payload$') { throw [IO.InvalidDataException]::new((Get-UiText '暂存的工作区图像无效。')) }
         $dest = $packet.Substring(0,$packet.Length-8)
         if (-not [IO.File]::Exists($dest)) { Write-WorkspaceFile $dest (Read-WorkspaceBytes $packet) }
         Remove-WorkspacePacket $packet
@@ -74,6 +74,7 @@ function Invoke-WorkspaceTick {
     $bus = $script:WorkspaceBus
     if (-not $bus -or $bus.Closing -or $bus.InTick) { return }
     $bus.InTick = $true
+    $replyId=0
     try {
         $beat = [IO.Path]::Combine($bus.Path,'heartbeat')
         if ((-not [IO.Directory]::Exists($bus.Path)) -or [IO.Directory]::Exists([IO.Path]::Combine($bus.Path,'stop')) -or
@@ -121,18 +122,20 @@ function Invoke-WorkspaceTick {
             $path = [IO.Path]::Combine($bus.Path,'replies',('{0:D8}.json' -f $next))
             if (-not (Test-WorkspacePacket $path)) { break }
             $bus.Received=$next
+            $replyId=$next
             try {
                 $reply = Read-WorkspaceJson $path
-                if ([int64]$reply.id -ne $next) { throw 'Unexpected workspace reply ID.' }
+                if ([int64]$reply.id -ne $next) { throw [IO.InvalidDataException]::new((Get-UiText '工作区回复编号与请求不符。')) }
                 if ($bus.OnReply) { $null = & $bus.OnReply $reply }
             }
             finally { Remove-WorkspacePacket $path }
         }
     } catch {
-        $message=$_.Exception.Message
-        [Console]::Error.WriteLine("Workspace: "+$message)
+        $cause=$_.Exception.GetBaseException()
+        [Console]::Error.WriteLine("Workspace: "+$cause.Message)
+        $message=if ($cause -is [IO.InvalidDataException]) { $cause.Message } else { Get-UiText '无法更新工作区数据。请重新打开工作区。' }
         if ($bus.OnReply) {
-            try { $null = & $bus.OnReply ([pscustomobject]@{id=0;ok=$false;error=$message}) }
+            try { $null = & $bus.OnReply ([pscustomobject]@{id=$replyId;ok=$false;error=$message}) }
             catch { [Console]::Error.WriteLine($_.Exception.Message) }
         }
     } finally {
@@ -145,7 +148,7 @@ function Initialize-WorkspaceTransport {
     $parent=[IO.Path]::GetFullPath([IO.Path]::Combine($PSScriptRoot,'..','.runtime','workspaces'))
     $path=[IO.Path]::GetFullPath($Session)
     if (([IO.Path]::GetDirectoryName($path) -ne $parent) -or (-not [IO.Directory]::Exists($path))) {
-        throw 'The workspace transport requires a fresh project session directory.'
+        throw (Get-UiText '请使用项目中新建的工作区会话目录。')
     }
     $hash=[Security.Cryptography.SHA256]::Create()
     try { $key=[BitConverter]::ToString($hash.ComputeHash($script:WorkspaceUtf8.GetBytes($parent.ToUpperInvariant()))).Replace('-','') }
@@ -167,7 +170,7 @@ function Initialize-WorkspaceTransport {
             }
             $null=[IO.Directory]::CreateDirectory([IO.Path]::Combine($path,'redirected'))
         } finally { $mutex.Dispose() }
-        throw 'An existing workspace owns this project. Focus was requested.'
+        throw (Get-UiText '已请求显示此项目已打开的工作区。')
     }
     try {
         [IO.File]::WriteAllText($owner,$path,$script:WorkspaceUtf8)

@@ -10,6 +10,8 @@ for i=1,4 do
     photos[i]={localIdentifier=i,edited=1,
         requestJpegThumbnail=function(_,w,h,f) f("jpeg") end,
         getRawMetadata=function(self,key)
+            if key=="uuid" and i==2 then return "2f692a71-916c-4e6a-a78f-ec25d3ce4fed" end
+            if key=="uuid" and i==3 then error("unsupported metadata field") end
             if key=="lastEditTime" then return self.edited end
             if key=="dateTimeOriginal" then return "2026-11-0"..i end
             if key=="path" then return "/original/"..i..".tif" end
@@ -23,6 +25,7 @@ catalog.getTargetPhotos=function() assert(active);return selected end
 catalog.getMultipleSelectedOrAllPhotos=function() assert(#selected==1);return visible end
 local modules={
     LrApplication={activeCatalog=function() return catalog end},
+    LrLocalization={currentLanguage=function()return "zh_CN" end},
     LrDate={currentTime=function() return now end},
     LrPathUtils={child=function(a,b)return a.."/"..b end,parent=function()return "." end,
         standardizePath=function(s)return s end,removeExtension=function(s)return s:gsub("%.[^.]+$","")end,
@@ -40,6 +43,14 @@ local modules={
     end},
 }
 function import(name)return assert(modules[name],name) end
+package.loaded.WindowsProcess=function(fields)
+    assert(fields[1]=="./.runtime/workspace-language.txt")
+    files[fields[1]]=fields[2]
+    return 0
+end
+local grainKey=require("Printing").grainKey
+assert(grainKey(photos[1])=="1" and grainKey(photos[3])=="3")
+assert(grainKey(photos[2])=="2f692a71-916c-4e6a-a78f-ec25d3ce4fed")
 _PLUGIN={path="Spektrafilm.lrplugin"}
 package.loaded.ProjectData={
     read=function(folder,key)return stored[folder..key]end,
@@ -72,7 +83,7 @@ package.loaded.Render=Render
 package.loaded.WorkerSession={request=function(_,args)
     events[#events+1]=args
     if args[1]=="crop-input" then
-        for i,v in ipairs(args)do if v=="--info" then files[args[i+1]]='{"fraction":0.5}' end end
+        for i,v in ipairs(args)do if v=="--info" then files[args[i+1]]='{"fraction":0.5,"origin":[19,37]}' end end
     end
 end}
 local steps={}
@@ -133,12 +144,15 @@ step(function(d)
 end)
 step(function(d)
     assert(state.histogram and state.preview:match("view.png$") and events[#events][1]=="inspect")
+    assert(table.concat(events[#events]," "):find("--before-space prophoto",1,true))
     local n=#renders;d("inspect",{enabled=true,mode="before",divider=51})
     assert(#renders==n,"moving the divider must reuse the inspected pixels")
     d("inspect",{enabled=true,mode="after",zoom="roi",x=37,y=45})
 end)
 step(function(d)
     assert(events[#events-1][1]=="crop-input" and renders[#renders].printing.frameFraction==.5)
+    local proof=renders[#renders].printing
+    assert(proof.grainKey==grainKey(photos[2]) and proof.grainX==19 and proof.grainY==37 and proof.inputSpace=="prophoto")
     d("inspect",{enabled=false})
     d("edit",{group="export",key="nameTemplate",value="{name}-proof"})
     d("preset",{operation="save",name="proof"})
@@ -148,6 +162,7 @@ step(function(d)
     d("export",{photoId="2"})
     local r=renders[#renders]
     assert(r.path=="/export/2-proof.tif" and r.printing.paperBorder=="black" and not r.printing.displayProof)
+    assert(r.printing.grainKey==grainKey(photos[2]))
 end)
 step(function()
     assert(state.results:find("2%-proof.tif"))
@@ -184,6 +199,7 @@ step(function(d)
     assert(state.selection=="已选 3 张");d("edit",{group="export",key="pair",value=true})
     d("export",{})
     assert(renders[#renders].printing.pairInput and renders[#renders].printing.pairFilm=="slide")
+    assert(renders[#renders].printing.grainKey==grainKey(photos[2]) and renders[#renders].printing.pairGrainKey=="3")
 end)
 step(function(d)
     assert(state.results:find("缺少第二张",1,true))
@@ -216,11 +232,40 @@ step(function()
     assert(state.recipe.printing.paperCaption=="记录 {date}" and state.recipe.printing.instantPosition==-.4)
     assert(renders[#renders].printing.paperCaption=="记录 2026-11-0"..state.photoId)
     assert(state.export.folder=="/export")
+end)
+step(function(d)
+    d("swatches",{kind="film",ids={"neg"},photoId=state.photoId,revision=state.swatchRevision})
+end)
+step(function(d)
+    assert(state.swatches.film.neg and renders[#renders].printing.stockSwatch and renders[#renders].mode=="fast-color")
+    d("edit",{group="recipe",key="film",value="neg",swatch=true,photoId=state.photoId,revision=state.swatchRevision})
+end)
+step(function(d)
+    assert(state.recipe.film=="neg" and state.recipe.paper=="paper" and not state.swatches.film.neg)
+    d("edit",{group="recipe",key="film",value="slide",swatch=true,photoId=state.photoId,revision=state.swatchRevision-1})
+    assert(renders[#renders].film=="neg", "late card clicks must not replace the new recipe")
+end)
+local priorPicture,priorRecipe,renderCount
+step(function(d)
+    assert(state.language=="zh" and state.languagePreference=="auto")
+    priorPicture,priorRecipe,renderCount=state.preview,Json.encode(state.recipe),#renders
+    d("language",{value="en"})
+end)
+step(function(d)
+    assert(state.language=="en" and state.languagePreference=="en")
+    assert(state.results:find("Skipped",1,true) and state.results:find("2-proof.tif",1,true))
+    assert(state.preview==priorPicture and Json.encode(state.recipe)==priorRecipe and #renders==renderCount)
+    assert(state.exportTitle:find("Export") and not state.selection:find("已选",1,true))
+    d("language",{value="auto"})
+end)
+step(function()
+    assert(state.language=="zh" and state.languagePreference=="auto" and state.selection:find("已选",1,true))
+    assert(state.results:find("跳过",1,true) and state.results:find("2-proof.tif",1,true))
     active,selected=nil,{}
 end)
 step(function() assert(state.position=="0 / 0" and not state.canExport and not state.preview) end)
 local ws={
-    open=function()return {}end,close=function()closed=true end,focus=function()end,
+    open=function(language)assert(language=="zh");return {}end,close=function()closed=true end,focus=function()end,
     status=function()return nil end,stage=function(_,name)return "/session/"..name end,
     publish=function(_,s)
         assert(not (s.status or ""):find("工作区错误",1,true),s.status)
@@ -240,4 +285,23 @@ function dofile(path)
 end
 dofile("Spektrafilm.lrplugin/FilmWindow.lua")
 assert(closed and saved and not _G.spektrafilmWindow)
+-- Even without Python, an English-speaking user can understand setup
+-- instructions, and can change the language from that same error screen.
+files["./.runtime/workspace-language.txt"]="en"
+ws.open=function(language) assert(language=="en"); return {} end
+ws.publish=function(_,data) state=Json.clone(data) end
+Render.newSession=function()
+    error(require("Language").t("渲染环境未就绪。请先按项目 README 完成 Windows 环境安装。"),0)
+end
+ws.poll=function(_,dispatch)
+    if state.language=="en" then
+        assert(state.status:find("The renderer is not ready.",1,true))
+        dispatch("language",{value="auto"})
+        return true
+    end
+    assert(state.language=="zh" and state.status:find("渲染环境未就绪",1,true))
+    return false
+end
+dofile("Spektrafilm.lrplugin/FilmWindow.lua")
+assert(not _G.spektrafilmWindow)
 print("Passed single-window navigation, high-DPI previews, paper proof/export, inspector, presets, and batch controls.")

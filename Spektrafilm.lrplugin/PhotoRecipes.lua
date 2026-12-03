@@ -1,3 +1,4 @@
+local T = require("Language").t
 local LrDigest = import "LrDigest"
 local LrPathUtils = import "LrPathUtils"
 local LrTasks = import "LrTasks"
@@ -14,7 +15,7 @@ function Recipes.open(catalog, onError)
 end
 
 local function id(photo)
-    return tostring(assert(photo.localIdentifier, "照片缺少目录标识"))
+    return tostring(assert(photo.localIdentifier, T("照片缺少目录标识")))
 end
 
 function Recipes:get(photo, defaults)
@@ -27,7 +28,7 @@ function Recipes:get(photo, defaults)
             and (value.printing==nil or type(value.printing)=="table")
         self.saved[key] = ok and valid and value or false
         if self.onError and (not ok or not valid) then
-            self.onError("无法读取照片 "..key.." 的配方，已使用当前默认值。")
+            self.onError(T("无法读取照片 %s 的配方，已使用当前默认值。",key))
         end
     end
     return Json.clone(self.saved[key] or defaults)
@@ -58,7 +59,7 @@ function Recipes:set(photo, value)
         LrTasks.sleep(0.45)
         self.scheduled = false
         local ok, why = LrTasks.pcall(function() self:flush() end)
-        if not ok and self.onError then self.onError("逐张设置保存失败："..tostring(why)) end
+        if not ok and self.onError then self.onError(T("逐张设置保存失败：%s",tostring(why))) end
     end)
 end
 

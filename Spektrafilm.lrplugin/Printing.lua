@@ -1,3 +1,4 @@
+local T = require("Language").t
 local LrDate = import "LrDate"
 local LrFileUtils = import "LrFileUtils"
 local LrPathUtils = import "LrPathUtils"
@@ -44,6 +45,11 @@ local function meta(photo,key,raw)
     end)
     if ok then return value end
 end
+function P.grainKey(photo)
+    local uuid=meta(photo,"uuid",true)
+    if type(uuid)=="string" and uuid~="" then return uuid end
+    return tostring(photo.localIdentifier)
+end
 local function captureDate(photo)
     local date=meta(photo,"dateTimeOriginal",true)
     if type(date)=="number" then
@@ -80,6 +86,7 @@ function P.options(p,photo,film,paper,preview,perPhoto)
     f.date=text
     f.markings=f.markings and film:gsub("_"," "):upper() or ""
     f.inputSpace="prophoto"
+    f.grainKey=P.grainKey(photo)
     f.outputSpace=(preview and p.format~="di") and "srgb" or p.space
     f.quality=p.quality
     f.bitDepth=p.bits
@@ -94,11 +101,11 @@ function P.target(p,photo,film,paper)
     local base=LrPathUtils.removeExtension(photo:getFormattedMetadata("fileName"))
     local fields={name=base,film=film,paper=paper,date=captureDate(photo)}
     local name=(p.nameTemplate or output.nameTemplate):gsub("{([^}]+)}",function(key)
-        assert(fields[key]~=nil,"未知命名字段："..key)
+        assert(fields[key]~=nil,T("未知命名字段：%s",key))
         return fields[key]
     end)
     name=name:gsub('[<>:"/\\|?*%c]',"_"):gsub("[%. ]+$","")
-    if name=="" or name:find("[{}]") then error("命名模板无效。",0) end
+    if name=="" or name:find("[{}]") then error(T("命名模板无效。"),0) end
     if p.pair then name=name.."-pair" end
     local ext=p.format=="di" and "tif" or p.format
     local path=LrPathUtils.child(p.folder,name.."."..ext)

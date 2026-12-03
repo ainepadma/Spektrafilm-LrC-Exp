@@ -1,3 +1,4 @@
+local T = require("Language").t
 local LrDate = import "LrDate"
 local LrFileUtils = import "LrFileUtils"
 local LrPathUtils = import "LrPathUtils"
@@ -11,7 +12,7 @@ local Worker = {}
 
 local function directory(path)
     local ok, reason = LrFileUtils.createAllDirectories(path)
-    if not ok then error("无法创建渲染工作目录：" .. tostring(reason), 0) end
+    if not ok then error(T("无法创建渲染工作目录：%s",tostring(reason)), 0) end
 end
 
 local function heartbeat(session)
@@ -69,9 +70,9 @@ end
 local function waitFor(state, path, timeout)
     local deadline = LrDate.currentTime() + timeout
     while LrFileUtils.exists(path) ~= "file" do
-        if state.closed or state.broken then error("渲染会话已关闭，请重新打开浮窗。", 0) end
+        if state.closed or state.broken then error(T("渲染会话已关闭，请重新打开浮窗。"), 0) end
         if state.exited then
-            error("渲染进程已退出 (" .. tostring(state.exitCode) .. ")。请重新打开浮窗。日志：" .. state.log, 0)
+            error(T("渲染进程已退出 (%s)。请重新打开浮窗。日志：%s",tostring(state.exitCode),state.log), 0)
         end
         if LrDate.currentTime() >= deadline then return false end
         LrTasks.sleep(0.05)
@@ -82,7 +83,7 @@ end
 local function timedOut(session, state)
     state.broken = true
     directory(child(session, "stop.txt"))
-    error("渲染进程响应超时，请重新打开浮窗。日志：" .. state.log, 0)
+    error(T("渲染进程响应超时，请重新打开浮窗。日志：%s",state.log), 0)
 end
 
 local function publish(inbox, bytes)
@@ -100,7 +101,7 @@ local function publish(inbox, bytes)
             local moved, moveError = LrFileUtils.move(staging, inbox)
             if not moved then
                 LrFileUtils.delete(staging)
-                error("无法提交渲染请求：" .. tostring(moveError), 0)
+                error(T("无法提交渲染请求：%s",tostring(moveError)), 0)
             end
             return
         end
@@ -117,14 +118,14 @@ end
 
 function Worker.request(session, args, timeout)
     local state = sessions[session]
-    if not state or state.closed or state.broken then error("请重新打开胶片模拟浮窗。", 0) end
+    if not state or state.closed or state.broken then error(T("请重新打开胶片模拟浮窗。"), 0) end
     if not waitFor(state, child(session, "ready.txt"), 90) then timedOut(session, state) end
-    if state.exited then error("渲染进程已退出，请重新打开浮窗。日志：" .. state.log, 0) end
+    if state.exited then error(T("渲染进程已退出，请重新打开浮窗。日志：%s",state.log), 0) end
     state.sequence = state.sequence + 1
     local id = string.format("%08d", state.sequence)
     local inbox = child(session, "request-" .. id .. ".job")
     local bytes = table.concat(args, "\0")
-    if #bytes > 65536 then error("渲染请求过长。", 0) end
+    if #bytes > 65536 then error(T("渲染请求过长。"), 0) end
     publish(inbox, bytes)
     local response = child(session, "response-" .. id .. ".txt")
     if not waitFor(state, response, timeout) then timedOut(session, state) end
@@ -132,8 +133,8 @@ function Worker.request(session, args, timeout)
     LrFileUtils.delete(response)
     if result:match("^ok%s*$") then return end
     local detail = result:match("^error\r?\n(.+)")
-    if detail then error(detail .. "。日志：" .. state.log .. ".out", 0) end
-    error("无效的渲染响应。日志：" .. state.log, 0)
+    if detail then error(T("%s。日志：%s",require("RenderErrors").text(detail),state.log..".out"), 0) end
+    error(T("无效的渲染响应。日志：%s",state.log), 0)
 end
 
 function Worker.stop(session)

@@ -3,8 +3,8 @@ return {
     LrSdkMinimumVersion = 13.0,
     LrToolkitIdentifier = "io.github.ainepadma.spektrafilm-lrc-exp",
     LrPluginName = "Spektrafilm LrC-Exp",
-    VERSION = { major = 0, minor = 6, revision = 0 },
+    VERSION = { major = 0, minor = 7, revision = 0, display = "0.7.0" },
     LrExportMenuItems = {
-        { title = "Spektrafilm · 胶片模拟", file = "FilmWindow.lua" },
+        { title = LOC "$$$/Spektrafilm/Menu/Film=Spektrafilm · Film Simulation", file = "FilmWindow.lua" },
     },
 }

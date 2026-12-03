@@ -30,7 +30,9 @@ class InspectionTest(unittest.TestCase):
             worker = [sys.executable, str(ROOT/"bridge"/"worker.py")]
             subprocess.run([*worker,"crop-input","--input",source,"--output",roi,"--info",info,
                             "--box","960x640","--x","0","--y","1"],check=True)
-            x, y, r, b = json.loads(info.read_text())["box"]
+            region = json.loads(info.read_text())
+            x, y, r, b = region["box"]
+            self.assertEqual(region["origin"], [0, 164])
             cropped = tifffile.imread(roi)
             np.testing.assert_array_equal(cropped[y:b,x:r],original[-640:,:960])
             original_png, edited_png, out = [folder/n for n in ("in.png","edited.png","out.png")]
@@ -51,6 +53,29 @@ class InspectionTest(unittest.TestCase):
             with Image.open(target) as proof:
                 self.assertEqual(proof.size,(1040,720))
                 self.assertEqual(JpegImagePlugin.get_sampling(proof),0)
+
+    def test_prophoto_before_view_is_converted_for_the_srgb_screen(self):
+        from bridge.print_output import icc_profile
+        from PIL import ImageCms
+        import io
+        with TemporaryDirectory(dir=ROOT / ".runtime") as tmp:
+            folder = Path(tmp)
+            wide = icc_profile("prophoto")
+            source = np.full((32, 48, 3), (28000, 37000, 49000), dtype=np.uint16)
+            path = folder / "wide.tif"
+            tifffile.imwrite(path, source, photometric="rgb", iccprofile=wide)
+            with Image.open(path) as before:
+                expected = ImageCms.profileToProfile(before.convert("RGB"), io.BytesIO(wide),
+                                                     ImageCms.createProfile("sRGB")).getpixel((0, 0))
+            args = SimpleNamespace(before=path, after=path, output=folder/"view.png",
+                                   histogram=folder/"hist.png", info=None, mode="before", position=50)
+            self.assertNotEqual(expected, tuple((source[0,0] >> 8).tolist()))
+            for embedded, fallback in ((wide, "srgb"), (None, "prophoto")):
+                tifffile.imwrite(path, source, photometric="rgb", iccprofile=embedded)
+                args.before_space = fallback
+                inspection_view(args)
+                with Image.open(args.output) as result:
+                    self.assertEqual(result.getpixel((0, 0)), expected)
 
     def test_oriented_roi_and_split_view(self):
         with TemporaryDirectory(dir=ROOT / ".runtime") as tmp:

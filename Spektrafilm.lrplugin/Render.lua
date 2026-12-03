@@ -1,3 +1,4 @@
+local T = require("Language").t
 local LrDate = import "LrDate"
 local LrExportSession = import "LrExportSession"
 local LrFileUtils = import "LrFileUtils"
@@ -17,17 +18,17 @@ local worker = child(child(root, "bridge"), "worker.py")
 
 function Render.newSession()
     if LrFileUtils.exists(python) ~= "file" or LrFileUtils.exists(worker) ~= "file" then
-        error("渲染环境未就绪。请先按项目 README 完成 Windows 环境安装。", 0)
+        error(T("渲染环境未就绪。请先按项目 README 完成 Windows 环境安装。"), 0)
     end
     for _, dir in ipairs { jobs, temp, logs } do
         local ok, reason = LrFileUtils.createAllDirectories(dir)
-        if not ok then error("无法创建工作目录：" .. tostring(reason), 0) end
+        if not ok then error(T("无法创建工作目录：%s",tostring(reason)), 0) end
     end
     local base = child(jobs, string.format("session-%.0f", LrDate.currentTime() * 1000))
     while true do
         local session = LrFileUtils.chooseUniqueFileName(base)
         local ok, created = LrFileUtils.createAllDirectories(session)
-        if not ok then error("无法创建工作目录：" .. tostring(created), 0) end
+        if not ok then error(T("无法创建工作目录：%s",tostring(created)), 0) end
         if created then
             local log = LrFileUtils.chooseUniqueFileName(child(logs, LrPathUtils.leafName(session) .. ".log"))
             Worker.open(session, root, python, worker, log)
@@ -49,12 +50,12 @@ function Render.profiles(session)
             table.insert(lists[kind], {value=id,title=name,type=typ,channel=channel,targetPrint=target,support=support})
         end
     end
-    if #lists.film == 0 or #lists.paper == 0 then error("引擎没有返回胶片或相纸列表。", 0) end
+    if #lists.film == 0 or #lists.paper == 0 then error(T("引擎没有返回胶片或相纸列表。"), 0) end
     return lists
 end
 
 function Render.input(photo, directory, width, height, space)
-    if photo:getRawMetadata("fileFormat") == "VIDEO" then error("仅支持照片。", 0) end
+    if photo:getRawMetadata("fileFormat") == "VIDEO" then error(T("仅支持照片。"), 0) end
     local settings = {
         LR_exportServiceProvider = "com.adobe.ag.export.file",
         LR_export_destinationType = "specificFolder",
@@ -83,11 +84,11 @@ function Render.input(photo, directory, width, height, space)
         -- Callers may delete this intermediate file after use.
         local actual = LrPathUtils.standardizePath(LrPathUtils.parent(result))
         if actual:lower() ~= LrPathUtils.standardizePath(directory):lower() then
-            error("LrC 将中间图像写到了意外的位置：" .. result, 0)
+            error(T("LrC 将中间图像写到了意外的位置：%s",result), 0)
         end
         return result
     end
-    error("LrC 没有生成输入图像。", 0)
+    error(T("LrC 没有生成输入图像。"), 0)
 end
 
 local optionFlags={
@@ -99,6 +100,7 @@ local optionFlags={
     firstX="first-x",firstY="first-y",secondX="second-x",secondY="second-y",protectedSource="protected-source",
     partnerSource="protected-source",
     pairFilm="pair-film",pairPaper="pair-paper",pairMode="pair-mode",frameFraction="frame-fraction",
+    grainKey="grain-key",pairGrainKey="pair-grain-key",grainX="grain-x",grainY="grain-y",
     previewBox="preview-box",paperBorder="paper-border",paperLayout="paper-layout",paperMargin="paper-margin",paperColor="paper-color",
     instantFrame="instant-frame",instantPosition="instant-position",
     captionFont="caption-font",watermark="watermark",watermarkFont="watermark-font",
@@ -110,7 +112,7 @@ function Render.film(session, input, output, film, paper, mode, recipe, printing
     printing=printing or {inputSpace="prophoto"}
     if mode == "preview" or (printing.cineon and printing.displayProof) then args[#args + 1] = "--preview"
     elseif mode == "fast-color" then args[#args + 1] = "--fast-color"
-    elseif mode and mode ~= "full" then error("未知渲染模式。", 0) end
+    elseif mode and mode ~= "full" then error(T("未知渲染模式。"), 0) end
     if recipe then
         args[#args+1]="--recipe"
         args[#args+1]=Json.encode(recipe)
@@ -124,6 +126,7 @@ function Render.film(session, input, output, film, paper, mode, recipe, printing
         if printing[key]~=nil then args[#args+1]="--"..flag; args[#args+1]=tostring(printing[key]) end
     end
     if printing.displayProof then args[#args+1]="--display-proof" end
+    if printing.stockSwatch then args[#args+1]="--stock-swatch" end
     if printing.paperCaption and printing.paperCaption~="" then args[#args+1]="--paper-caption="..printing.paperCaption end
     if printing.watermark=="text" then args[#args+1]="--watermark-text="..printing.watermarkText end
     if printing.watermark=="png" then args[#args+1]="--watermark-png="..printing.watermarkPng end
@@ -131,7 +134,7 @@ function Render.film(session, input, output, film, paper, mode, recipe, printing
     if printing.cineon then args[#args+1]="--cineon" end
     if printing.holes==false then args[#args+1]="--no-holes" end
     Worker.request(session, args, mode == "preview" and 300 or 1800)
-    if LrFileUtils.exists(output) ~= "file" then error("引擎没有生成成片。", 0) end
+    if LrFileUtils.exists(output) ~= "file" then error(T("引擎没有生成成片。"), 0) end
 end
 
 return Render

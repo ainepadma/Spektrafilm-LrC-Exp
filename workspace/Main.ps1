@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory=$true)][string]$Session,
     [string]$SnapshotPath,
-    [string]$SnapshotState
+    [string]$SnapshotState,
+    [ValidateSet('zh','en')][string]$Language='zh'
 )
 $ErrorActionPreference='Stop'
 if ([IO.Directory]::Exists($Session)) {
@@ -16,8 +17,9 @@ try {
     $null=[SpektrafilmUI.Display]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
 } catch { [Diagnostics.Debug]::WriteLine($_.Exception.Message) }
 Add-Type -AssemblyName PresentationCore,PresentationFramework,WindowsBase
-if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw 'The workspace requires an STA process.' }
 . (Join-Path $PSScriptRoot 'Fields.ps1')
+if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw (Get-UiText '工作区需要在 STA 进程中运行。' $Language) }
+. (Join-Path $PSScriptRoot 'Swatches.ps1')
 . (Join-Path $PSScriptRoot 'OutputControls.ps1')
 . (Join-Path $PSScriptRoot 'RecipeControls.ps1')
 $script:QaMode = ![string]::IsNullOrEmpty($SnapshotPath)
@@ -29,6 +31,7 @@ $script:Inspect=@{enabled=$false;mode='after';zoom='fit';divider=50;x=50;y=50}
 $script:ShowChart=$false; $script:ImagePath=''; $script:ChartPath=''; $script:StripSignature=''
 $script:LastViewport=''; $script:PendingInspect=0
 $script:NoticeUntil=[datetime]::MinValue
+$script:PendingLanguage=$null
 $app = [Windows.Application]::Current
 if (!$app) { $app=New-Object Windows.Application }
 $app.ShutdownMode='OnExplicitShutdown'
@@ -38,12 +41,24 @@ function Load-Xaml([string]$Name) {
 }
 $app.Resources.MergedDictionaries.Add((Load-Xaml 'Theme.xaml'))
 $script:Window=Load-Xaml 'Main.xaml'
-$names='TitleBar','Minimize','Maximize','Close','Rail','RailScroll','FileName','Position','Stage','Empty','Preview',
+$script:UiScope=$script:Window.Content
+Set-UiLanguage $Language
+$names='WorkspaceLanguage','TitleBar','Minimize','Maximize','Close','Rail','RailScroll','FileName','Position','Stage','Empty','Preview',
        'Previous','Next','Fit','Loupe','Before','After','Split','Histogram','Refresh','Divider','DividerRow','RoiX','RoiY','RoiRow',
        'Chart','HistogramPanel','Filmstrip','BackPage','NextPage','Queue','Export','Stop','Status',
        'Pin','ReferenceLayer','ReferenceImage','ReferenceLine','CompareTools','ComparePosition'
 foreach ($name in $names) { $script:Controls[$name]=$script:Window.FindName($name) }
 $controls=$script:Controls
+$controls.WorkspaceLanguage.Parent.Add_SizeChanged({param($row,$eventArgs)
+    $label=$row.Children[0]
+    if ($eventArgs.NewSize.Width -lt 282) {
+        [Windows.Controls.DockPanel]::SetDock($label,'Top')
+        $label.Margin='0,0,0,2'
+    } else {
+        [Windows.Controls.DockPanel]::SetDock($label,'Left')
+        $label.Margin='0,0,6,0'
+    }
+})
 $controls.Stage.Focusable=$true
 $area=[Windows.SystemParameters]::WorkArea
 $script:Window.Width=[Math]::Min(1400,[Math]::Floor($area.Width*.92))
@@ -119,7 +134,7 @@ function Read-PreviewImage([string]$Path) {
 function Clear-Reference {
     $script:ReferencePhoto=$null
     $controls.ReferenceImage.Source=$null
-    $controls.Pin.Content='固定为 A'
+    Set-UiLabel $controls.Pin ([Windows.Controls.ContentControl]::ContentProperty) '固定为 A'
     $controls.Pin.IsEnabled=([bool]$script:State.canPin -and !$script:Inspect.enabled -and [bool]$controls.Preview.Source)
     foreach ($element in @($controls.ReferenceLayer,$controls.ReferenceLine,$controls.CompareTools)) {
         $element.Visibility='Collapsed'
@@ -150,7 +165,7 @@ function Set-StageImage($State) {
     }
     if ($script:Controls.Preview.Source) { $script:Controls.Empty.Visibility='Collapsed';Size-Preview }
     else {
-        $script:Controls.Empty.Text=$(if ($State.photoId) {'正在生成预览…'}else{'在 Lightroom Classic 中选择照片'})
+        $script:Controls.Empty.Text=$(if ($State.photoId) {Get-UiText '正在生成预览…'}else{Get-UiText '在 Lightroom Classic 中选择照片'})
         $script:Controls.Empty.Visibility='Visible'
     }
     $controls.Pin.IsEnabled=([bool]$script:ReferencePhoto -or ($State.canPin -and $controls.Preview.Source -and !$script:Inspect.enabled))
@@ -271,10 +286,14 @@ function Apply-WorkspaceState($State) {
             if ($script:Optimistic[$key].acknowledged -or
                 !$key.StartsWith(([string]$State.photoId+'/'),[StringComparison]::Ordinal)) { $script:Optimistic.Remove($key) }
         }
+        $language=Read-Member $State language $script:UiLanguage
+        if ($script:UiLanguage -cne $language) { $script:NoticeUntil=[datetime]::MinValue }
+        Set-UiLanguage $language
+        if (!$script:PendingLanguage) { Select-Value $controls.WorkspaceLanguage (Read-Member $State languagePreference 'auto') }
         Update-StockChoices $State
         Paint-Fields $State
         $c=$script:Controls
-        $c.FileName.Text=[string](Read-Member $State 'fileName' '照片预览')
+        $c.FileName.Text=[string](Read-Member $State 'fileName' (Get-UiText '照片预览'))
         $c.Position.Text=(@($State.position,$State.selection) | Where-Object {$_}) -join '   ·   '
         $busy=([string]$State.busy -eq 'export')
         $c.Previous.IsEnabled=[bool](Read-Member $State canPrevious (([int]$State.index -gt 1) -and !$busy))
@@ -282,7 +301,7 @@ function Apply-WorkspaceState($State) {
         $c.BackPage.IsEnabled=[bool](Read-Member $State canBackPage (!$busy -and [int]$State.total -gt 1))
         $c.NextPage.IsEnabled=[bool](Read-Member $State canNextPage (!$busy -and [int]$State.total -gt 1))
         foreach ($name in @('Refresh','Fit','Loupe','After','Before','Split','Histogram')) { $c[$name].IsEnabled=[bool]$State.photoId -and !$busy }
-        $c.Export.Content=[string](Read-Member $State exportTitle '导出当前照片')
+        $c.Export.Content=[string](Read-Member $State exportTitle (Get-UiText '导出当前照片'))
         $c.Export.IsEnabled=[bool](Read-Member $State canExport ([bool]$State.photoId -and !$busy))
         $c.Stop.IsEnabled=[bool](Read-Member $State canStop $busy)
         if ([datetime]::UtcNow -gt $script:NoticeUntil) { $c.Status.Text=[string]$State.status }
@@ -293,7 +312,7 @@ function Apply-WorkspaceState($State) {
         Paint-Inspection
         Set-StageImage $State
         Update-Filmstrip $State
-        $script:ResultsText.Text=if ($State.results) { @($State.results) -join "`n" } else {'尚无记录。'}
+        $script:ResultsText.Text=if ($State.results) { @($State.results) -join "`n" } else {Get-UiText '尚无记录。'}
         $items=@((Get-Items $State 'presets') | ForEach-Object {[pscustomobject]@{title=[string]$_;value=[string]$_}})
         Set-ChoiceListIfChanged $script:PresetBox $items
         $filmItems=@((Get-Items $State 'filmPresets') | ForEach-Object {[pscustomobject]@{title=[string]$_;value=[string]$_}})
@@ -303,6 +322,10 @@ function Apply-WorkspaceState($State) {
     } finally { $script:Applying=$false }
 }
 function On-WorkspaceReply($Reply) {
+    if ($script:PendingLanguage -and $Reply.id -eq $script:PendingLanguage) {
+        $script:PendingLanguage=$null
+        if (!$Reply.ok) { Restore-LanguageChoice }
+    }
     if ([long]$Reply.id -eq $script:PendingInspect) { $script:PendingInspect=0 }
     foreach ($key in @($script:Optimistic.Keys)) {
         if ($script:Optimistic[$key].sequence -eq $Reply.id) {
@@ -310,6 +333,12 @@ function On-WorkspaceReply($Reply) {
         }
     }
     if (!$Reply.ok) { Show-Notice ([string]$Reply.error) }
+}
+function Restore-LanguageChoice {
+    $applying=$script:Applying
+    $script:Applying=$true
+    try { Select-Value $controls.WorkspaceLanguage (Read-Member $script:State languagePreference 'auto') }
+    finally { $script:Applying=$applying }
 }
 
 $script:RangeTimer=New-UiTimer 150 {
@@ -326,6 +355,15 @@ $script:ViewportTimer=New-UiTimer 160 {
         [void](Send-UiAction viewport $size)
     }
 }
+Set-Choices $controls.WorkspaceLanguage (Make-Choices @(,@('auto','跟随 Lightroom Classic');,@('zh','简体中文');,@('en','English')))
+Select-Value $controls.WorkspaceLanguage 'auto'
+$controls.WorkspaceLanguage.Add_SelectionChanged({param($box,$eventArgs)
+    if ($script:Applying -or $script:QaMode -or !$box.SelectedItem) { return }
+    $sequence=Send-UiAction language @{value=[string]$box.SelectedItem.Tag}
+    if ($sequence) { $script:PendingLanguage=$sequence; return }
+    Restore-LanguageChoice
+    Show-Notice (Get-UiText '无法发送界面语言设置。')
+})
 Add-StockSection $controls.Rail
 Add-FilmPresetSection $controls.Rail
 $script:FontChoices=@(Get-FontChoices)
@@ -373,7 +411,7 @@ $controls.Pin.Add_Click({
     $script:ReferencePhoto=$script:State.photoId
     $script:ReferencePartner=$script:State.partnerId
     $controls.ReferenceImage.Source=$controls.Preview.Source
-    $controls.Pin.Content='结束 A/B'
+    Set-UiLabel $controls.Pin ([Windows.Controls.ContentControl]::ContentProperty) '结束 A/B'
     $controls.ComparePosition.Value=50
     foreach ($element in @($controls.ReferenceLayer,$controls.ReferenceLine,$controls.CompareTools)) {
         $element.Visibility='Visible'
@@ -384,7 +422,7 @@ $script:Window.Add_LocationChanged({$script:ViewportTimer.Stop();$script:Viewpor
 if ($script:Window.PSObject.Methods['add_DpiChanged']) {
     $script:Window.Add_DpiChanged({Size-Preview;Size-Reference;$script:ViewportTimer.Stop();$script:ViewportTimer.Start()})
 }
-$script:Window.Add_Closing({ Flush-Ranges })
+$script:Window.Add_Closing({ $script:SwatchTimer.Stop(); Flush-Ranges })
 $script:Window.Add_PreviewKeyDown({param($source,$e)
     $focus=[Windows.Input.Keyboard]::FocusedElement
     if ($focus -is [Windows.Controls.TextBox] -or $focus -is [Windows.Controls.ComboBox] -or $focus -is [Windows.Controls.Primitives.RangeBase]) { return }
@@ -393,7 +431,7 @@ $script:Window.Add_PreviewKeyDown({param($source,$e)
     if ($e.Key -eq 'F5' -and $script:Controls.Refresh.IsEnabled) {[void](Send-UiAction refresh);$e.Handled=$true}
 })
 if ($script:QaMode) {
-    if (!$SnapshotState) { throw 'SnapshotState is required for offscreen rendering.' }
+    if (!$SnapshotState) { throw (Get-UiText '离屏渲染需要工作区快照数据。') }
     $state=ConvertFrom-Json ([IO.File]::ReadAllText($SnapshotState,[Text.Encoding]::UTF8))
     $root=$script:Window.Content
     $script:Window.Content=$null

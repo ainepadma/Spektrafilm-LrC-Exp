@@ -1,7 +1,8 @@
-﻿# Controls share the same dark WPF resources and send edits through the session transport.
+﻿. (Join-Path $PSScriptRoot 'Language.ps1')
+# Controls share the same dark WPF resources and send edits through the session transport.
 function New-WorkspaceSection($Parent, [string]$Title, [bool]$Expanded=$false) {
     $section = New-Object Windows.Controls.Expander
-    $section.Header = $Title
+    Set-UiLabel $section ([Windows.Controls.HeaderedContentControl]::HeaderProperty) $Title
     $section.IsExpanded = $Expanded
     $body = New-Object Windows.Controls.StackPanel
     $section.Content = $body
@@ -10,16 +11,17 @@ function New-WorkspaceSection($Parent, [string]$Title, [bool]$Expanded=$false) {
 }
 function Add-PanelText($Parent, [string]$Text) {
     $label = New-Object Windows.Controls.TextBlock
-    $label.Text = $Text
+    Set-UiLabel $label ([Windows.Controls.TextBlock]::TextProperty) $Text
     $label.Foreground = $script:Window.FindResource('Muted')
     $label.TextWrapping = 'Wrap'
     $label.Margin = '0,3,0,4'
     [void]$Parent.Children.Add($label)
     return $label
 }
-function Add-PanelButton($Parent, [string]$Text, [scriptblock]$Click) {
+function Add-PanelButton($Parent, [string]$Text, [scriptblock]$Click, [switch]$Literal) {
     $button = New-Object Windows.Controls.Button
-    $button.Content = $Text
+    if ($Literal) { $button.Content=$Text }
+    else { Set-UiLabel $button ([Windows.Controls.ContentControl]::ContentProperty) $Text }
     $button.Margin = '0,3,4,2'
     $button.Add_Click($Click)
     [void]$Parent.Children.Add($button)
@@ -29,7 +31,9 @@ function New-FieldRow($Panel,[string]$Label) {
     $row = New-Object Windows.Controls.DockPanel
     $row.Margin = '0,3,0,3'
     $caption = New-Object Windows.Controls.TextBlock
-    $caption.Text = $Label
+    Set-UiLabel $caption ([Windows.Controls.TextBlock]::TextProperty) $Label
+    $caption.TextWrapping='Wrap'
+    $caption.VerticalAlignment='Center'
     $caption.Width = 100
     $caption.Foreground = $script:Window.FindResource('Muted')
     [void]$row.Children.Add($caption)
@@ -77,14 +81,25 @@ function Get-Items($State,[string]$Key) {
 function Send-UiAction([string]$Kind,[hashtable]$Payload=@{}) {
     if ($script:Applying -or $script:QaMode) { return }
     $Payload.photoId = [string](Read-Member $script:State 'photoId' '')
-    Send-WorkspaceAction $Kind $Payload
+    try {
+        $sequence=Send-WorkspaceAction $Kind $Payload
+        if ($sequence) { return $sequence }
+    } catch { [Console]::Error.WriteLine($_.Exception.Message) }
+    Show-Notice (Get-UiText '无法向 Lightroom Classic 发送操作。')
 }
-function Send-Edit([string]$Group,[string]$Key,$Value) {
+function Send-Edit([string]$Group,[string]$Key,$Value,$SwatchRevision=$null) {
     if ($script:Applying -or $null -eq $script:State -or $script:QaMode) { return }
     $id = [string](Read-Member $script:State 'photoId' '')
     if (!$id -and $Group -ne 'export') { return }
-    $sequence = Send-UiAction edit @{group=$Group; key=$Key; value=$Value; draft=[bool]$script:SendingDraft}
-    $script:Optimistic["$id/$Group/$Key"] = @{value=$Value; sequence=$sequence; acknowledged=$false}
+    $payload = @{group=$Group; key=$Key; value=$Value; draft=[bool]$script:SendingDraft}
+    if ($null -ne $SwatchRevision) {
+        $payload.swatch=$true
+        $payload.revision=$SwatchRevision
+    }
+    $sequence = Send-UiAction edit $payload
+    if ($sequence) {
+        $script:Optimistic["$id/$Group/$Key"] = @{value=$Value; sequence=$sequence; acknowledged=$false}
+    }
 }
 function New-Field($Parent,[string]$Group,[string]$Key,$Default,[string]$Label,[string]$Type) {
     $field = @{key=$Key; group=$Group; default=$Default; label=$Label; type=$Type; parent=$Parent}
@@ -92,14 +107,15 @@ function New-Field($Parent,[string]$Group,[string]$Key,$Default,[string]$Label,[
     return $field
 }
 function Make-Choices($Pairs) {
-    $output = foreach ($pair in $Pairs) { [pscustomobject]@{value=$pair[0];title=$pair[1]} }
+    $output = foreach ($pair in $Pairs) { [pscustomobject]@{value=$pair[0];title=$pair[1];localize=$true} }
     return ,@($output)
 }
 function Set-Choices($Box, $Items) {
     $Box.Items.Clear()
     foreach ($it in $Items) {
         $option = New-Object Windows.Controls.ComboBoxItem
-        $option.Content = [string]$it.title
+        if ($it.localize) { Set-UiLabel $option ([Windows.Controls.ContentControl]::ContentProperty) $it.title }
+        else { $option.Content=[string]$it.title }
         $option.Tag = $it.value
         [void]$Box.Items.Add($option)
     }
@@ -117,7 +133,7 @@ function Add-ChoiceField($Panel,[string]$Label,[string]$Group,[string]$Key,$Item
     $row = New-FieldRow $Panel $Label
     $f = New-Field $Panel $Group $Key $Default $Label choice
     $box = New-Object Windows.Controls.ComboBox
-    [Windows.Automation.AutomationProperties]::SetName($box,$Label)
+    Set-UiLabel $box ([Windows.Automation.AutomationProperties]::NameProperty) $Label
     $box.Tag = $f; $f.control = $box
     Set-Choices $box $Items
     $box.Add_SelectionChanged({param($source,$e)
@@ -130,7 +146,8 @@ function Add-ChoiceField($Panel,[string]$Label,[string]$Group,[string]$Key,$Item
 function Add-CheckField($Panel,[string]$Label,[string]$Group,[string]$Key,[bool]$Default) {
     $f = New-Field $Panel $Group $Key $Default $Label check
     $box = New-Object Windows.Controls.CheckBox
-    $box.Content=$Label; $box.Tag=$f; $f.control=$box
+    Set-UiLabel $box ([Windows.Controls.ContentControl]::ContentProperty) $Label
+     $box.Tag=$f; $f.control=$box
     $box.Add_Click({param($source,$e) Send-Edit $source.Tag.group $source.Tag.key ([bool]$source.IsChecked)})
     [void]$Panel.Children.Add($box)
 }
@@ -150,13 +167,13 @@ function Add-RangeField($Panel,[string]$Label,[string]$Group,[string]$Key,[doubl
     $num=New-Object Windows.Controls.TextBox
     $num.Width=64; $num.Padding='4,2'; $num.TextAlignment='Right'
     $num.Margin='6,0,0,0'; $num.Tag=$f; $f.number=$num
-    [Windows.Automation.AutomationProperties]::SetName($num,$Label)
+    Set-UiLabel $num ([Windows.Automation.AutomationProperties]::NameProperty) $Label
     [Windows.Controls.DockPanel]::SetDock($num,'Right'); [void]$row.Children.Add($num)
     $slider=New-Object Windows.Controls.Slider
     $slider.Minimum=$Min; $slider.Maximum=$Max; $slider.SmallChange=$Step; $slider.LargeChange=$Step*5
     $slider.TickFrequency=$Step; $slider.IsSnapToTickEnabled=$true; $slider.IsMoveToPointEnabled=$true
     $slider.Tag=$f; $f.control=$slider
-    [Windows.Automation.AutomationProperties]::SetName($slider,$Label)
+    Set-UiLabel $slider ([Windows.Automation.AutomationProperties]::NameProperty) $Label
     $slider.Add_ValueChanged({param($source,$e)
         if (!$script:Applying) {
             $field=$source.Tag
@@ -182,7 +199,7 @@ function Add-TextField($Panel,[string]$Label,[string]$Group,[string]$Key,[string
     $row=New-FieldRow $Panel $Label
     $f=New-Field $Panel $Group $Key $Default $Label text
     $box=New-Object Windows.Controls.TextBox; $box.Tag=$f; $f.control=$box
-    [Windows.Automation.AutomationProperties]::SetName($box,$Label)
+    Set-UiLabel $box ([Windows.Automation.AutomationProperties]::NameProperty) $Label
     $box.Add_LostKeyboardFocus({param($source,$e)
         if (!$script:Applying -and $source.Text -cne [string](Get-FieldValue $script:State $source.Tag.group $source.Tag.key $source.Tag.default)) {
             Send-Edit $source.Tag.group $source.Tag.key $source.Text

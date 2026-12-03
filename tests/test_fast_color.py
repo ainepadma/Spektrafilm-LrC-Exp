@@ -26,9 +26,13 @@ class FastColorTest(unittest.TestCase):
         params.settings.use_enlarger_lut = params.settings.use_scanner_lut = True
         params.settings.lut_resolution = 33
         reference = simulate(image, params)
-        difference = np.abs(fast_color.apply(image, film, paper) - reference)
+        full = fast_color.apply(image, film, paper)
+        difference = np.abs(full - reference)
         self.assertLess(difference.mean(), 1 / 255)
         self.assertLess(np.quantile(difference, 0.99), 2 / 255)
+        thumbnail = fast_color.apply(image, film, paper, thumbnail=True)
+        self.assertLess(np.abs(thumbnail - full).mean(), 3 / 255)
+        np.testing.assert_array_equal(fast_color.apply(image, film, paper), full)
 
 
 if __name__ == "__main__":

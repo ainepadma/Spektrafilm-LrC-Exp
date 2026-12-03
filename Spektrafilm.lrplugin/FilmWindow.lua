@@ -8,6 +8,8 @@ local LrTasks = import "LrTasks"
 local child = LrPathUtils.child
 local function module(name) return dofile(child(_PLUGIN.path,name..".lua")) end
 local Json = require "Json"
+local Language = require "Language"
+local T = Language.t
 local ExportInputs = require "ExportInputs"
 local Settings = module("ExportSettings")
 local Render, Printing, Panel = module("Render"),module("Printing"),module("RecipePanel")
@@ -33,16 +35,38 @@ local function sameSelection(left, right)
     return true
 end
 
+-- A workspace may switch languages with a running job and an existing log.
+-- Keep original formatting arguments so photo and preset names stay verbatim.
+local function message(template, ...)
+    local args = {...}
+    return function() return T(template, unpack(args)) end
+end
+
 local function runEditor(context, ws)
     local catalog = LrApplication.activeCatalog()
     local p={photoName=""}
     local session = Render.newSession()
     local queue = {}
+    local history = {}
+    local historyLanguage, historyCount, historyText
+    local function exportHistory()
+        if #history == 0 then return nil end
+        local lang = Language.code()
+        if historyLanguage ~= lang or historyCount ~= #history then
+            local lines = {}
+            for i, entry in ipairs(history) do lines[i] = entry() end
+            historyText, historyLanguage, historyCount = table.concat(lines,"\n"), lang, #history
+        end
+        return historyText
+    end
     local state = {revision=0,inputVersion=0,dirty=true,busy=false,closed=false,
         width=1600,height=1000,selection={},candidates={},index=0,previews={},options={},
         inspection={enabled=false,mode="after",zoom="fit",divider=50,x=50,y=50}}
-    local function status(text)
-        if not state.closed then p.status=text;state.dirty=true end
+    local function status(template, ...)
+        if not state.closed then
+            p.status = type(template) == "function" and template or message(template, ...)
+            state.dirty = true
+        end
     end
     local strip=Strip.new(ws,Workspace,function() state.dirty=true end)
     local inspector=Inspector.new(session,Render)
@@ -50,6 +74,7 @@ local function runEditor(context, ws)
     local makeFolder=require "WorkFolder"
     local inputs=ExportInputs.new(makeFolder(session,"export-inputs"))
     local lists = Render.profiles(session)
+    local swatches = require("StockSwatches").new(session, lists, Render, function() state.dirty=true end)
     local store = PhotoRecipes.open(catalog,status)
     local presets=Settings.presets()
     local filmPresets=Settings.presets(true)
@@ -58,7 +83,7 @@ local function runEditor(context, ws)
     local previous = Settings.load()
     p.folder, p.format, p.edge = previous.folder, previous.format, previous.edge
     p.mode = previous.mode or "full"
-    p.status, p.selection = "", ""
+    p.status, p.selection = message(""), ""
     Printing.setup(p, previous)
     p.category = "all"
     Panel.match(p, lists, state.options, false)
@@ -84,6 +109,7 @@ local function runEditor(context, ws)
                 printing=Printing.snapshot(p)}
     end
     local function pairOptions(printing, mate, second)
+        printing.pairGrainKey = Printing.grainKey(mate)
         printing.pairFilm, printing.pairPaper = second.film, second.paper
         printing.pairRecipe = second.options or {}
         printing.pairMode = second.mode
@@ -136,12 +162,12 @@ local function runEditor(context, ws)
     local function updateControls()
         if state.closed then return end
         local photo, total = currentPhoto(), #state.candidates
-        p.selection = photo and string.format("已选 %d 张", #state.selection) or "请在 LrC 中选择照片"
+        p.selection = photo and T("已选 %d 张", #state.selection) or T("请在 LrC 中选择照片")
         p.position = photo and string.format("%d / %d", state.index, total) or "0 / 0"
         if p.pair and photo and state.index < total then
             p.position = string.format("%d–%d / %d",state.index,state.index+1,total)
         end
-        p.exportTitle = p.pair and "导出半格组合" or (#state.selection > 1 and "导出所选照片" or "导出当前照片")
+        p.exportTitle = T(p.pair and "导出半格组合" or (#state.selection > 1 and "导出所选照片" or "导出当前照片"))
         p.canEdit = true
         p.canExport = photo ~= nil and not state.stop
         p.canRefresh = photo ~= nil and p.canEdit
@@ -257,6 +283,7 @@ local function runEditor(context, ws)
         local requested = state.revision
         if refreshInput then state.inputVersion = state.inputVersion + 1 end
         local photo = currentPhoto()
+        swatches:update(photo, state.inputVersion, getRecipe(), p.directScan)
         local mate = p.pair and state.candidates[state.index+1] or nil
         -- Keep the same photo on screen while its sliders render. A new
         -- selection gets a neutral canvas immediately, never a stale image.
@@ -344,41 +371,41 @@ local function runEditor(context, ws)
             local results, published = {}, {}
             local ok, reason = LrTasks.pcall(function()
                 local accessible, problem = LrFileUtils.createAllDirectories(folder)
-                if not accessible then error("无法创建导出目录：" .. tostring(problem), 0) end
+                if not accessible then error(T("无法创建导出目录：%s", tostring(problem)), 0) end
                 local step = pair and 2 or 1
                 for index = 1, #photos, step do
                     if state.closed or state.stop then break end
                     local photo, mate = photos[index], pair and photos[index+1] or nil
                     local name = photo:getFormattedMetadata("fileName")
-                    status(string.format("正在导出 %d / %d · %s",index,#photos,name))
+                    status("正在导出 %d / %d · %s",index,#photos,name)
                     local input, second
                     local success, failure = LrTasks.pcall(function()
                         if pair and not mate then
                             skipped = skipped+1
-                            results[#results+1] = "跳过 · "..name.."（缺少第二张）"
+                            results[#results+1] = message("跳过 · %s（缺少第二张）",name)
                             return
                         end
                         local recipe = recipes[index]
                         local path, skip = Printing.target(settings, photo, recipe.film, recipe.paper, pair)
                         if skip then
                             skipped = skipped+1
-                            results[#results+1] = "跳过 · "..name.."（文件已存在）"
+                            results[#results+1] = message("跳过 · %s（文件已存在）",name)
                             return
                         end
                         local outputKey = LrPathUtils.standardizePath(path):lower()
                         if published[outputKey] then
                             skipped = skipped+1
-                            results[#results+1] = "跳过 · "..name.."（本批次已有同名输出）"
+                            results[#results+1] = message("跳过 · %s（本批次已有同名输出）",name)
                             return
                         end
                         if settings.collision == "overwrite" and LrFileUtils.exists(path) == "file"
                                 and catalog:findPhotoByPath(path) then
-                            error("目标文件属于当前 LrC 目录，无法覆盖："..path,0)
+                            error(T("目标文件属于当前 LrC 目录，无法覆盖：%s",path),0)
                         end
                         local printing = Printing.options(settings, photo, recipe.film, recipe.paper, false, recipe.printing)
                         local start = LrDate.currentTime()
                         local reused, mateReused
-                        status(string.format("%d / %d · 正在准备 LrC 图像 · %s",index,#photos,name))
+                        status("%d / %d · 正在准备 LrC 图像 · %s",index,#photos,name)
                         input,reused = inputs:acquire(photo,edge)
                         if state.closed then return end
                         if mate then
@@ -388,30 +415,35 @@ local function runEditor(context, ws)
                         end
                         if state.closed then return end
                         local rendered = LrDate.currentTime()
-                        status(string.format("%d / %d · 正在生成成片 · %s",index,#photos,name))
+                        status("%d / %d · 正在生成成片 · %s",index,#photos,name)
                         Render.film(session, input.path, path, recipe.film, recipe.paper, recipe.mode, recipe.options, printing)
                         completed = completed + 1
                         published[outputKey] = true
-                        local cacheNote = reused and (not mate or mateReused) and "（复用）" or ""
-                        results[#results+1] = string.format("完成 · %s  |  LrC %.1f 秒%s，渲染与写盘 %.1f 秒",
-                            path,rendered-start,cacheNote,LrDate.currentTime()-rendered)
+                        local format = reused and (not mate or mateReused)
+                            and "完成 · %s  |  LrC %.1f 秒（复用），渲染与写盘 %.1f 秒"
+                            or "完成 · %s  |  LrC %.1f 秒，渲染与写盘 %.1f 秒"
+                        results[#results+1] = message(format,path,rendered-start,LrDate.currentTime()-rendered)
                     end)
                     inputs:release(input)
                     inputs:release(second)
                     if not success then
                         failed = failed + 1
-                        results[#results+1] = "失败 · "..name.."："..tostring(failure)
+                        results[#results+1] = message("失败 · %s：%s",name,tostring(failure))
                     end
                 end
             end)
             if state.closed then return end
-            if not ok then results[#results+1] = tostring(reason) end
-            local detail=table.concat(results,"\n")
-            local summary = string.format("已导出 %d 张，失败 %d 张。", completed, failed)
-            if skipped > 0 then summary = summary.." 跳过 "..skipped.." 项。" end
-            if state.stop then summary = summary.." 队列已停止。" end
+            if not ok then results[#results+1] = message("%s",tostring(reason)) end
+            local stopped = state.stop
+            local function summary()
+                local line = T("已导出 %d 张，失败 %d 张。", completed, failed)
+                if skipped > 0 then line = line..T(" 跳过 %d 项。",skipped) end
+                if stopped then line = line..T(" 队列已停止。") end
+                return line
+            end
             status(summary)
-            state.results=table.concat({state.results or "",summary,detail},"\n"):gsub("^\n","")
+            history[#history+1] = summary
+            for _, entry in ipairs(results) do history[#history+1] = entry end
         end
         queue[#queue+1]=runBatch
         state.dirty=true
@@ -425,8 +457,8 @@ local function runEditor(context, ws)
                 if not ok then status(tostring(reason)) end
             end
             if state.stop and #queue>0 then
-                local note=string.format("已取消 %d 个待处理批次。",#queue)
-                state.results=(state.results or "").."\n"..note
+                local note=message("已取消 %d 个待处理批次。",#queue)
+                history[#history+1] = note
                 status(note)
             end
             queue={}
@@ -464,14 +496,16 @@ local function runEditor(context, ws)
         if not state.dirty then return end
         state.dirty=false
         local photo=currentPhoto()
-        Workspace.publish(ws,{photoId=photo and tostring(photo.localIdentifier) or "",fileName=p.photoName,
+        Workspace.publish(ws,{language=Language.code(),languagePreference=Language.preference(),
+            photoId=photo and tostring(photo.localIdentifier) or "",fileName=p.photoName,
             index=state.index,total=#state.candidates,position=p.position,selection=p.selection,draft=state.pictureDraft,
             canPin=state.finishedRevision==state.revision and not state.inspection.enabled,
             partnerId=p.pair and state.candidates[state.index+1] and tostring(state.candidates[state.index+1].localIdentifier) or "",
-            status=(state.exporting and ("导出队列 · 待处理 "..#queue.." 批  |  ") or "")..(p.status or ""),busy=state.busy,preview=p.picture,histogram=p.histogram,inspection=state.inspection,
+            status=(state.exporting and T("导出队列 · 待处理 %d 批  |  ",#queue) or "")..p.status(),busy=state.busy,preview=p.picture,histogram=p.histogram,inspection=state.inspection,
             filmItems=lists.film,paperItems=p.paperItems[1] and p.paperItems,categories=Panel.categories(lists),
+            swatchRevision=swatches.revision,swatches=swatches.paths,swatchErrors=swatches.errors,
             recipe=getRecipe(),export=output(),presets=presetNames(presets),filmPresets=presetNames(filmPresets),diagnostics=state.measurements,
-            results=state.results,thumbs=strip.items[1] and strip:snapshot(),stockHint=p.stockHint,forcedScan=p.forcedScan,
+            results=exportHistory(),thumbs=strip.items[1] and strip:snapshot(),stockHint=p.stockHint,forcedScan=p.forcedScan,
             directScan=p.directScan,canScan=p.canScan,canPaper=p.canPaper,canGrain=p.canGrain,canEdit=p.canEdit,
             canExport=p.canExport,canRefresh=p.canRefresh,canStop=p.canStop,canPrevious=p.canPrevious,
             canNext=p.canNext,canBackPage=strip.back,canNextPage=strip.forward,exportTitle=p.exportTitle})
@@ -482,7 +516,7 @@ local function runEditor(context, ws)
         if a.group=="export" then
             if output()[key]==nil then return end
             if key=="folder" and (type(value)~="string" or value:find("%c") or not LrPathUtils.isAbsolute(value)) then
-                error("请输入完整的导出目录路径。",0)
+                error(T("请输入完整的导出目录路径。"),0)
             end
             p[key]=value
             if key=="pair" or key=="format" or (key=="space" and p.format=="di") then
@@ -493,6 +527,7 @@ local function runEditor(context, ws)
         elseif currentPhoto() then
             if a.group=="recipe" then
                 if key~="film" and key~="paper" and key~="mode" then return end
+                if a.swatch and (a.revision~=swatches.revision or not swatches:allowed(key,value)) then return end
                 p[key]=value
             elseif a.group=="options" then
                 if key=="scan" and p.forcedScan then return end
@@ -502,18 +537,18 @@ local function runEditor(context, ws)
                 if key=="watermarkPng" then
                     value=tostring(value):match("^%s*(.-)%s*$"):gsub('^"(.*)"$','%1')
                     if value~="" and (not value:lower():match("%.png$") or not LrPathUtils.isAbsolute(value)) then
-                        error("请输入 PNG 水印文件的完整路径。",0)
+                        error(T("请输入 PNG 水印文件的完整路径。"),0)
                     end
                 end
                 if (key=="paperCaption" or key=="watermarkText") and (type(value)~="string" or #value>480 or value:find("%c")) then
-                    error("请输入单行短标题（最多 480 个 UTF-8 字节）。",0)
+                        error(T("请输入单行短标题（最多 480 个 UTF-8 字节）。"),0)
                 end
                 if (key=="paperColor" or key=="watermarkColor") and (type(value)~="string" or not value:match("^#%x%x%x%x%x%x$")) then
-                    error("请输入六位色值，例如 #F7F3E9。",0)
+                        error(T("请输入六位色值，例如 #F7F3E9。"),0)
                 end
                 p[key]=value
             else return end
-            savePhoto(key=="film",a.draft)
+            savePhoto(key=="film" and not a.swatch,a.draft)
         end
     end
 
@@ -534,7 +569,7 @@ local function runEditor(context, ws)
         end
         restorePhoto(true)
         requestPreview(false)
-        status(string.format("已更新 %d 张照片。",count))
+        status("已更新 %d 张照片。",count)
     end
 
     local function preset(a)
@@ -543,7 +578,7 @@ local function runEditor(context, ws)
             for _,key in ipairs({"format","edge","mode","folder"}) do values[key]=p[key] end
             Settings.savePreset(a.name,values)
             presets[a.name]=values
-            status("已保存输出配方 · "..a.name)
+            status("已保存输出配方 · %s",a.name)
         elseif a.operation=="load" and presets[a.name] then
             local values=presets[a.name]
             for k in pairs(Printing.settings(p)) do if values[k]~=nil then p[k]=values[k] end end
@@ -559,15 +594,15 @@ local function runEditor(context, ws)
             local recipe=getRecipe()
             Settings.savePreset(a.name,recipe,true)
             filmPresets[a.name]=recipe
-            status("已保存胶片配方 · "..a.name)
+            status("已保存胶片配方 · %s",a.name)
             return
         end
         local recipe=filmPresets[a.name]
-        if not recipe then error("请选择已保存的胶片配方。",0) end
+        if not recipe then error(T("请选择已保存的胶片配方。"),0) end
         if type(recipe)~="table" or type(recipe.film)~="string" or type(recipe.paper)~="string"
             or type(recipe.options)~="table" or type(recipe.printing)~="table"
             or (recipe.mode~="full" and recipe.mode~="fast-color") then
-            error("胶片配方数据无效："..a.name,0)
+            error(T("胶片配方数据无效：%s",a.name),0)
         end
         local targets={photo}
         if a.operation=="selection" then
@@ -580,12 +615,19 @@ local function runEditor(context, ws)
         for _,target in ipairs(targets) do store:set(target,recipe) end
         restorePhoto(true)
         requestPreview(false)
-        status(string.format("已应用「%s」到 %d 张照片。",a.name,#targets))
+        status("已应用「%s」到 %d 张照片。",a.name,#targets)
     end
 
     local function dispatch(kind,a)
         a=a or {}
         if kind=="close" then state.closed=true;return end
+        if kind=="language" then
+            if Language.setPreference(a.value) then
+                Panel.match(p,lists,state.options,false)
+                updateControls()
+            end
+            return
+        end
         if kind=="viewport" then
             local width,height=tonumber(a.width),tonumber(a.height)
             if not width or not height or width<64 or height<64 then return end
@@ -610,6 +652,7 @@ local function runEditor(context, ws)
             elseif a.delta then navigate(a.delta) end
         elseif kind=="thumbPage" then
             strip:update(state.candidates,state.index,a.delta);state.dirty=true
+        elseif kind=="swatches" then swatches:request(a.kind,a.ids,a.revision)
         elseif kind=="refresh" then inputs:invalidate();syncSelection(true);requestPreview(true)
         elseif kind=="edit" then applyEdit(a)
         elseif kind=="instant" and photo then
@@ -641,6 +684,7 @@ local function runEditor(context, ws)
 
     syncSelection(false)
     requestPreview(false)
+    local function idleForSwatches() return not state.closed and not state.busy and not state.exporting end
     local nextHostCheck,nextPoolCheck=0,0
     while not state.closed do
         publish()
@@ -658,13 +702,14 @@ local function runEditor(context, ws)
                 nextPoolCheck=now+math.max(1.2,math.min(15,#state.candidates/1500))
             end
         end
+        swatches:tick(idleForSwatches)
         LrTasks.sleep(0.08)
     end
     strip.closed=true
     Render.stopSession(session)
     state.closed = true
     -- The worker owns intermediate files until its process exits.
-    while state.busy or state.exporting do LrTasks.sleep(0.1) end
+    while state.busy or state.exporting or swatches.busy do LrTasks.sleep(0.1) end
     local problem=Workspace.status(ws)
     store:flush()
     Settings.save(p.folder, p.format, p.edge, p.mode, Printing.settings(p))
@@ -672,7 +717,8 @@ local function runEditor(context, ws)
 end
 
 local function show(context)
-    local ws=Workspace.open()
+    Language.open()
+    local ws=Workspace.open(Language.code())
     _G.spektrafilmWindow.toFront=function() Workspace.focus(ws) end
     context:addCleanupHandler(function() Workspace.close(ws) end)
     local ok,why=LrTasks.pcall(function()
@@ -682,11 +728,24 @@ local function show(context)
     end)
     if not ok then
         if Workspace.status(ws) then error(why,0) end
-        local message="工作区错误 · "..tostring(why)
-        Workspace.publish(ws,{fileName="Spektrafilm",position="",status=message,results=message,
-            recipe={options={},printing={}},export={},canEdit=false,canExport=false})
+        -- Setup can fail before a photo is loaded. Keep a message key for
+        -- known errors so even that first screen can switch languages.
+        local detail=tostring(why)
+        for source, english in pairs(require "EnglishStrings") do
+            if detail==english then detail=source; break end
+        end
+        local function publishError()
+            local message=Language.t("工作区错误 · %s",Language.t(detail))
+            Workspace.publish(ws,{language=Language.code(),languagePreference=Language.preference(),
+                fileName="Spektrafilm",position="",status=message,results=message,
+                recipe={options={},printing={}},export={},canEdit=false,canExport=false})
+        end
+        publishError()
         local closed=false
-        while not closed and Workspace.poll(ws,function(kind) closed=kind=="close" end) do
+        while not closed and Workspace.poll(ws,function(kind,payload)
+            closed=kind=="close"
+            if kind=="language" and Language.setPreference(payload.value) then publishError() end
+        end) do
             LrTasks.sleep(0.1)
         end
     end

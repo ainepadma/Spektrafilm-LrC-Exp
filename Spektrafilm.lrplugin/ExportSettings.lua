@@ -1,3 +1,4 @@
+local T = require("Language").t
 local LrFileUtils = import "LrFileUtils"
 local LrPathUtils = import "LrPathUtils"
 local LrTasks = import "LrTasks"
@@ -36,18 +37,18 @@ end
 
 function Settings.save(folder, format, edge, mode, printing)
     mode = mode or "full"
-    if not valid(folder, format, edge, mode) then error("导出设置无效。", 0) end
+    if not valid(folder, format, edge, mode) then error(T("导出设置无效。"), 0) end
     Data.write(runtime, {["export-settings"]={folder=folder,format=format,edge=edge,mode=mode,printing=printing or {}}})
 end
 
 function Settings.presets(film)
     local records=Data.read(runtime,film and "film-presets" or "print-recipes") or {}
-    if type(records)~="table" then error("配方文件无效。",0) end
+    if type(records)~="table" then error(T("配方文件无效。"),0) end
     return records
 end
 
 function Settings.savePreset(name, values, film)
-    assert(type(name)=="string" and name:match("%S") and #name<=100, "请输入有效的配方名称。")
+    assert(type(name)=="string" and name:match("%S") and #name<=100, T("请输入有效的配方名称。"))
     local records=Settings.presets(film)
     records[name]=values
     Data.write(runtime,{[film and "film-presets" or "print-recipes"]=records})

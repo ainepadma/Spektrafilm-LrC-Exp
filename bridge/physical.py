@@ -4,21 +4,18 @@ from dataclasses import replace
 
 import numpy as np
 from numba import njit, prange
-from spektrafilm.model.grain import add_micro_structure, apply_grain
 from spektrafilm.runtime.pipeline import SimulationPipeline
 from spektrafilm.utils.fast_gaussian_filter import fast_gaussian_filter
+from bridge.grain_noise import clumping_field, pixel_stream, sample_density, single_layer
 
 
 @njit(cache=True, parallel=True)
 def particle_planes(density, exposure_axis, curves, minimum, maximum, particles,
-                    uniformity, positive, channel):
+                    uniformity, positive, channel, seed=0, x0=0, y0=0):
     """Interpolate layer densities and sample developed particles in a single pass."""
     height, width = density.shape
     planes = np.empty((3, height, width), dtype=np.float64)
     for row in prange(height):
-        # Independent reproducible rows keep the grain field independent of the
-        # scheduler's choice of worker threads. No Python RNG state is modified.
-        np.random.seed((row * 65537 + channel * 1009 + 13879) % 4294967296)
         for col in range(width):
             value = -density[row, col] if positive else density[row, col]
             if value <= exposure_axis[0]:
@@ -33,19 +30,10 @@ def particle_planes(density, exposure_axis, curves, minimum, maximum, particles,
                 fraction = (value - exposure_axis[lo]) / (exposure_axis[hi] - exposure_axis[lo])
             for layer in range(3):
                 layer_density = curves[lo, layer] + fraction * (curves[hi, layer] - curves[lo, layer])
-                probability = min(max((layer_density + minimum[layer]) / maximum[layer], 1e-6), 1 - 1e-6)
-                saturation = 1 - probability * uniformity * (1 - 1e-6)
-                # Seeds ~ Poisson(particles / saturation). Conditional on the
-                # seeds, independent development with probability p gives a
-                # Poisson(particles * p / saturation) count exactly.
-                rate = particles[layer] * probability / saturation
-                if rate > 1.e18:
-                    # A nearly-zero particle area can exceed the integer
-                    # generator's range. Relative noise is then below 1e-9.
-                    sample = probability * maximum[layer] * (1 + np.random.normal() / np.sqrt(rate))
-                else:
-                    sample = np.random.poisson(rate) * (maximum[layer] / particles[layer]) * saturation
-                planes[layer, row, col] = sample
+                probability = (layer_density + minimum[layer]) / maximum[layer]
+                stream = pixel_stream(x0 + col, y0 + row, seed, channel, layer)
+                planes[layer, row, col] = sample_density(
+                    probability, maximum[layer], particles[layer], uniformity, stream)
     return planes
 
 
@@ -61,22 +49,32 @@ class PhysicalSimulator:
         self.curves = film.density_curves - np.nanmin(film.density_curves, axis=0)
         self.layers = film.density_curves_layers
 
-    def process(self, image):
-        if not self.grain.active:
-            return self.pipeline.process(image)
+    def develop(self, image, grain_seed=0, origin=(0, 0)):
         density = self.pipeline.process(image, collect="cmy_film")
+        if not self.grain.active:
+            return density
         pitch = self.params.camera.film_format_mm * 1000 / (max(image.shape[:2]) * self.params.io.upscale_factor)
-        small_cold_frame = image.shape[0] * image.shape[1] < 240_000 and not particle_planes.signatures
-        if small_cold_frame or not self.grain.sublayers_active:
-            # Small thumbnails avoid compiling a new kernel before first view,
-            # then benefit from it once this worker has rendered a larger frame.
-            sampled = apply_grain(density, pitch, self.grain, self.curves, self.layers, self.params.film.info.type)
-        else:
-            sampled = self.multilayer_grain(density, pitch)
-        del density
-        return self.pipeline.process(sampled, inject="cmy_film")
+        if self.grain.sublayers_active:
+            return self.multilayer_grain(density, pitch, grain_seed, origin)
+        grain = self.grain
+        minimum = np.asarray(grain.density_min)
+        maximum = np.nanmax(self.curves, axis=0) + minimum
+        particles = pitch**2 / (grain.particle_area_um2 * np.asarray(grain.particle_scale))
+        # Averaging N independent, equal sublayers gives the same thinned
+        # Poisson count with the full particle population.
+        image = single_layer(density, minimum, maximum, particles,
+                             np.asarray(grain.uniformity), grain_seed, *origin)
+        return fast_gaussian_filter(image, grain.blur) if grain.blur > .4 else image
 
-    def multilayer_grain(self, density, pitch):
+    def print_density(self, density):
+        # A fresh paper pipeline can receive density without preprocessing RGB.
+        self.pipeline._resize_service.pixel_size_um = self.params.camera.film_format_mm * 1000 / max(density.shape[:2])
+        return self.pipeline.process(density, inject="cmy_film")
+
+    def process(self, image, grain_seed=0, origin=(0, 0)):
+        return self.print_density(self.develop(image, grain_seed, origin))
+
+    def multilayer_grain(self, density, pitch, grain_seed=0, origin=(0, 0)):
         grain = self.grain
         maximum = np.nanmax(self.layers, axis=0)
         fractions = maximum / maximum.sum(axis=0)
@@ -92,7 +90,7 @@ class PhysicalSimulator:
             planes = particle_planes(
                 density[..., channel], -axis if positive else axis, self.layers[..., channel],
                 minimum[:, channel], maximum[:, channel], particles[:, channel],
-                grain.uniformity[channel], positive, channel,
+                grain.uniformity[channel], positive, channel, grain_seed, *origin,
             )
             for layer, plane in enumerate(planes):
                 sigma = grain.blur_dye_clouds_um * np.sqrt(maximum[layer, channel] / particles[layer, channel])
@@ -100,6 +98,11 @@ class PhysicalSimulator:
                 # its rounded radius is zero.
                 image[..., channel] += fast_gaussian_filter(plane, sigma) if 3 * sigma >= .5 else plane
             del plane, planes
-        image = add_micro_structure(image, grain.micro_structure, pitch)
+        spread, strength = grain.micro_structure
+        sigma = strength * .001 / pitch
+        if sigma > .05:
+            field = clumping_field(image.shape, sigma, grain_seed, *origin)
+            blur = spread / pitch
+            image *= fast_gaussian_filter(field, blur) if blur > .4 else field
         image -= grain.density_min
         return fast_gaussian_filter(image, grain.blur) if grain.blur > 0 else image

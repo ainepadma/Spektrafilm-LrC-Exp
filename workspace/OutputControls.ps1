@@ -17,6 +17,7 @@
     $script:FilmBox=$script:Fields[$script:Fields.Count-1].control
     Add-ChoiceField $panel '相纸' 'recipe' 'paper' @() ''
     $script:PaperBox=$script:Fields[$script:Fields.Count-1].control
+    Add-SwatchControls $panel
     Add-CheckField $panel '直接扫描胶片' 'options' 'scan' $false
     $script:DirectScan=$script:Fields[$script:Fields.Count-1].control
     $script:StockHint=Add-PanelText $panel ''
@@ -27,7 +28,7 @@ function Update-StockChoices($State) {
     $filmId=Get-FieldValue $State recipe film ''
     $all=Get-Items $State 'filmItems'
     $categories=Get-Items $State 'categories'
-    if (!$categories.Count) { $categories=@([pscustomobject]@{value='all';title='所有胶片'}) }
+    if (!$categories.Count) { $categories=@([pscustomobject]@{value='all';title=(Get-UiText '所有胶片')}) }
     Set-ChoiceListIfChanged $script:CategoryBox $categories
     $current=$all | Where-Object { $_.value -ceq $filmId } | Select-Object -First 1
     $newPhoto = [string]$State.photoId -cne $script:DisplayedPhoto
@@ -42,6 +43,7 @@ function Update-StockChoices($State) {
     Set-ChoiceListIfChanged $script:PaperBox $papers
     Select-Value $script:PaperBox (Get-FieldValue $State recipe paper '')
     $script:StockHint.Text=[string](Read-Member $State 'stockHint' '')
+    Update-SwatchCards $State
 }
 function Get-FontChoices {
     $items=@{}
@@ -57,7 +59,7 @@ function Get-FontChoices {
             }
         }
     }
-    [pscustomobject]@{value='auto';title='默认中文字体'}
+    [pscustomobject]@{value='auto';title='默认中文字体';localize=$true}
     $items.Values | Sort-Object title
 }
 function Add-PaperSection($Rail) {
@@ -95,7 +97,7 @@ function Add-FilmPresetSection($Rail) {
     $row=New-Object Windows.Controls.WrapPanel;[void]$panel.Children.Add($row)
     foreach ($pair in @(,@('current','应用到当前');,@('selection','应用到选区'))) {
         $button=Add-PanelButton $row $pair[1] {param($button,$e)
-            if (!$script:FilmPresetBox.SelectedItem) { Show-Notice '请选择胶片配方。';return }
+            if (!$script:FilmPresetBox.SelectedItem) { Show-Notice (Get-UiText '请选择胶片配方。');return }
             Flush-Ranges
             $script:Category='all'
             [void](Send-UiAction filmPreset @{operation=$button.Tag;name=$script:FilmPresetBox.SelectedItem.Tag})
@@ -107,7 +109,7 @@ function Add-FilmPresetSection($Rail) {
     [void]$row.Children.Add($script:FilmPresetName)
     [void](Add-PanelButton $panel '保存当前配方（同名更新）' {
         $name=$script:FilmPresetName.Text.Trim()
-        if (!$name) { Show-Notice '请输入胶片配方名称。';return }
+        if (!$name) { Show-Notice (Get-UiText '请输入胶片配方名称。');return }
         Flush-Ranges
         [void](Send-UiAction filmPreset @{operation='save';name=$name})
     })
@@ -141,7 +143,8 @@ function Add-OutputSections($Rail) {
     $p=New-WorkspaceSection $Rail '复制与同步' $false
     $script:PasteGroups=@()
     foreach ($name in @('胶片、相纸与扫描','胶片曝光与放大机','画幅与胶片效果','冲印后调色与场景定位','成片外观与模拟模式')) {
-        $box=New-Object Windows.Controls.CheckBox; $box.Content=$name;$box.IsChecked=$true
+        $box=New-Object Windows.Controls.CheckBox; Set-UiLabel $box ([Windows.Controls.ContentControl]::ContentProperty) $name
+        $box.IsChecked=$true
         [void]$p.Children.Add($box);$script:PasteGroups+=,$box
     }
     $row=New-Object Windows.Controls.WrapPanel;[void]$p.Children.Add($row)
@@ -149,7 +152,7 @@ function Add-OutputSections($Rail) {
     foreach ($pair in @(,@('paste','粘贴到当前');,@('sync','同步到选区'))) {
         $b=Add-PanelButton $row $pair[1] {param($button,$e)
             $selected=@(for($i=0;$i -lt $script:PasteGroups.Count;$i++){if ($script:PasteGroups[$i].IsChecked){$i+1}})
-            if (!$selected.Count) { Show-Notice '请选择要复制的设置组。';return }
+            if (!$selected.Count) { Show-Notice (Get-UiText '请选择要复制的设置组。');return }
             [void](Send-UiAction ([string]$button.Tag) @{groups=$selected})
         }
         $b.Tag=$pair[0]
@@ -177,7 +180,7 @@ function Add-OutputSections($Rail) {
     })
     [void](Add-PanelButton $row '保存配方' {
         $name=$script:PresetName.Text.Trim()
-        if (!$name) { Show-Notice '请输入配方名称。'; return }
+        if (!$name) { Show-Notice (Get-UiText '请输入配方名称。'); return }
         [void](Send-UiAction preset @{operation='save';name=$name})
     })
     $script:ResultsBody=New-WorkspaceSection $Rail '导出记录' $false
@@ -211,9 +214,13 @@ function Show-Folder([string]$Path) {
         $script:FolderList.Children.Clear()
         foreach ($directory in ($folders | Sort-Object)) {
             $name=[IO.Path]::GetFileName($directory)
-            $b=Add-PanelButton $script:FolderList $(if($name){$name}else{$directory}) {param($button,$e) Show-Folder $button.Tag}
+            $b=Add-PanelButton $script:FolderList $(if($name){$name}else{$directory}) {param($button,$e) Show-Folder $button.Tag} -Literal
             $b.Tag=$directory;$b.HorizontalContentAlignment='Left'
         }
-        $script:FolderPath=$Path;$script:FolderCaption.Text=$(if($Path){$Path}else{'磁盘'})
-    } catch { Show-Notice $_.Exception.Message }
+        $script:FolderPath=$Path;if ($Path) { $script:FolderCaption.Text=$Path }
+        else { Set-UiLabel $script:FolderCaption ([Windows.Controls.TextBlock]::TextProperty) '磁盘' }
+    } catch {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        Show-Notice ((Get-UiText '无法读取目录：{0}') -f $Path)
+    }
 }

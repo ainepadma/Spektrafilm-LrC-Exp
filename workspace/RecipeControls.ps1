@@ -2,7 +2,7 @@
 function New-RecipeSelector($Panel, [string]$Caption, $Choices, [scriptblock]$Changed) {
     $row = New-FieldRow $Panel $Caption
     $box = New-Object Windows.Controls.ComboBox
-    [Windows.Automation.AutomationProperties]::SetName($box,$Caption)
+    Set-UiLabel $box ([Windows.Automation.AutomationProperties]::NameProperty) $Caption
     Set-Choices $box (Make-Choices $Choices)
     $box.SelectedIndex = 0
     $box.Add_SelectionChanged($Changed)
@@ -122,7 +122,7 @@ function Submit-RecipeCoordinate {
 
 function Initialize-RecipeCurve($Parent) {
     $ui=$script:RecipeUi
-    $ui.channelBox=New-RecipeSelector $Parent '通道' @(@('rgb','RGB'),@('luma','亮度'),@('red','红'),@('green','绿'),@('blue','蓝')) {
+    $ui.channelBox=New-RecipeSelector $Parent '通道' @(@('rgb','RGB'),@('luma','亮度通道'),@('red','红'),@('green','绿'),@('blue','蓝')) {
         param($source,$e)
         if ($null -eq $source.SelectedItem) { return }
         $script:RecipeUi.channel=$source.SelectedItem.Tag
@@ -131,17 +131,17 @@ function Initialize-RecipeCurve($Parent) {
     }
     $c=New-Object Windows.Controls.Canvas
     $c.Height=142; $c.Margin='0,5,0,5'; $c.Background='#232528'; $c.ClipToBounds=$true
-    $c.Focusable=$true; $c.ToolTip='单击添加控制点，拖动调整曲线。'
-    [Windows.Automation.AutomationProperties]::SetName($c,'曲线控制点')
+    $c.Focusable=$true; Set-UiLabel $c ([Windows.FrameworkElement]::ToolTipProperty) '单击添加控制点，拖动调整曲线。'
+    Set-UiLabel $c ([Windows.Automation.AutomationProperties]::NameProperty) '曲线控制点'
     $ui.canvas=$c
     [void]$Parent.Children.Add($c)
     $tools=New-Object Windows.Controls.WrapPanel
     [void]$Parent.Children.Add($tools)
     $ui.previous=Add-PanelButton $tools '‹' { Select-RecipePoint ($script:RecipeUi.index-1) }
-    $ui.previous.ToolTip='上一个控制点'
+    Set-UiLabel $ui.previous ([Windows.FrameworkElement]::ToolTipProperty) '上一个控制点'
     $ui.pointLabel=Add-PanelText $tools ''
     $ui.next=Add-PanelButton $tools '›' { Select-RecipePoint ($script:RecipeUi.index+1) }
-    $ui.next.ToolTip='下一个控制点'
+    Set-UiLabel $ui.next ([Windows.FrameworkElement]::ToolTipProperty) '下一个控制点'
     [void](Add-PanelButton $tools '加点' {
         $u=$script:RecipeUi
         $i=[math]::Min($u.index,$u.points.Count-2)
@@ -167,7 +167,7 @@ function Initialize-RecipeCurve($Parent) {
         $row=New-FieldRow $Parent ('控制点 '+$k)
         $box=New-Object Windows.Controls.TextBox
         $ui['input'+$k]=$box
-        [Windows.Automation.AutomationProperties]::SetName($box,('控制点 '+$k))
+        Set-UiLabel $box ([Windows.Automation.AutomationProperties]::NameProperty) ('控制点 '+$k)
         $box.Add_LostKeyboardFocus({ Submit-RecipeCoordinate })
         $box.Add_PreviewKeyDown({param($source,$e) if ($e.Key -eq 'Return') {
             $e.Handled=$true
@@ -263,15 +263,15 @@ function Sync-RecipeControls($State) {
     Sync-RecipeZone
     $d=Read-Member $State 'diagnostics'
     if ($null -eq $d) {
-        $ui.measure.Text='等待当前照片的预览测量。'
+        $ui.measure.Text=Get-UiText '等待当前照片的预览测量。'
         $ui.suggest.IsEnabled=$false
     } else {
         $ui.measure.Text=(
-            '胶片直扫   {0:F1} 至 {1:F1} EV' -f $d.film_low,$d.film_high
-        ),('印相范围   {0:F1} 至 {1:F1} EV' -f $d.medium_low,$d.medium_high),
-        ('场景范围   {0:F1} 至 {1:F1} EV' -f $d.scene_low,$d.scene_high),
-        ('调整后   {0:F1} 至 {1:F1} EV' -f $d.placed_low,$d.placed_high),
-        ('超出范围   暗部 {0:F1}% · 高光 {1:F1}%' -f $d.shadow_pct,$d.highlight_pct) -join [Environment]::NewLine
+            (Get-UiText '胶片直扫   {0:F1} 至 {1:F1} EV') -f $d.film_low,$d.film_high
+        ),((Get-UiText '印相范围   {0:F1} 至 {1:F1} EV') -f $d.medium_low,$d.medium_high),
+        ((Get-UiText '场景范围   {0:F1} 至 {1:F1} EV') -f $d.scene_low,$d.scene_high),
+        ((Get-UiText '调整后   {0:F1} 至 {1:F1} EV') -f $d.placed_low,$d.placed_high),
+        ((Get-UiText '超出范围   暗部 {0:F1}% · 高光 {1:F1}%') -f $d.shadow_pct,$d.highlight_pct) -join [Environment]::NewLine
         $ui.suggest.IsEnabled=$editable
     }
 }
@@ -333,7 +333,7 @@ function Initialize-RecipeControls($Rail) {
             Sync-RecipeZone
         }
     }
-    foreach ($row in @(@('色相 °','hue',0,360,1),@('饱和度','saturation',0,1,.01),@('亮度','luminance',-1,1,.01))) {
+    foreach ($row in @(@('色相 °','hue',0,360,1),@('饱和度','saturation',0,1,.01),@('明度','luminance',-1,1,.01))) {
         Add-RangeField $zones $row[0] local $row[1] $row[2] $row[3] 0 $row[4] { param($key,$value) Set-RecipeZone $key $value }
         $ui.zoneFields += $script:Fields[$script:Fields.Count-1]
     }

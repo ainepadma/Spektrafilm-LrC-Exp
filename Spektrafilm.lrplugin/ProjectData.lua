@@ -1,3 +1,4 @@
+local T = require("Language").t
 -- Publish changed JSON records together in one helper process. A record becomes
 -- visible to readers only after its complete UTF-8 file has been written.
 local LrFileUtils = import "LrFileUtils"
@@ -38,7 +39,7 @@ function Data.write(folder, records)
         local code = run({python, helper, folder, staging}, {
             "$exe=$v[0]", "$args2=$v[1..3]", "& $exe -B @args2", "exit $LASTEXITCODE",
         })
-        if code ~= 0 then error("无法保存项目设置：" .. folder, 0) end
+        if code ~= 0 then error(T("无法保存项目设置：%s",folder), 0) end
     end)
     LrFileUtils.delete(staging)
     if not ok then error(reason,0) end

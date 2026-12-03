@@ -15,6 +15,8 @@ MAIN = r"""
 param([string]$Session)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationFramework
+. (Join-Path $PSScriptRoot 'Language.ps1')
+$script:UiLanguage='zh'
 . (Join-Path $PSScriptRoot 'Transport.ps1')
 $window=[Windows.Window]::new()
 $window.ShowInTaskbar=$false; $window.ShowActivated=$false; $window.Opacity=0
@@ -56,7 +58,8 @@ class WorkspaceWindowsTest(unittest.TestCase):
         self.project=Path(self.temp.name)
         self.ui=self.project/"workspace"
         self.ui.mkdir()
-        shutil.copyfile(ROOT/"workspace"/"Transport.ps1",self.ui/"Transport.ps1")
+        for filename in ("Language.ps1", "English.psd1", "Transport.ps1"):
+            shutil.copyfile(ROOT/"workspace"/filename,self.ui/filename)
         (self.ui/"Main.ps1").write_text(MAIN,encoding="utf-8-sig")
         self.sessions=self.project/".runtime"/"workspaces"
         self.sessions.mkdir(parents=True)
@@ -110,6 +113,11 @@ class WorkspaceWindowsTest(unittest.TestCase):
         ack=session/"events"/"00000002.json"
         self.wait(ack,process)
         self.assertEqual(json.loads(ack.read_text("utf-8"))["payload"]["error"],"失败")
+        packet(session/"replies"/"00000002.json",json.dumps({"id":22,"ok":True}).encode(),False)
+        rejected=session/"events"/"00000003.json"
+        self.wait(rejected,process)
+        self.assertEqual(json.loads(rejected.read_text("utf-8"))["payload"],
+                         {"id":2,"ok":False,"error":"工作区回复编号与请求不符。"})
         (session/"stop").mkdir()
         process.communicate(timeout=10)
         self.assertEqual(process.returncode,0)

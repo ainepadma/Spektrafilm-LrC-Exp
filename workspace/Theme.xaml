@@ -18,11 +18,12 @@
         <Setter Property="Background" Value="#35373B"/><Setter Property="Foreground" Value="{StaticResource Text}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Line}"/><Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="9,4"/><Setter Property="MinHeight" Value="26"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
             <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3" Padding="{TemplateBinding Padding}">
-                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
             </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{StaticResource Hover}"/></Trigger>
@@ -86,7 +87,9 @@
     <Style TargetType="ComboBoxItem">
         <Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="Padding" Value="9,5"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
-            <Border x:Name="Item" Padding="{TemplateBinding Padding}" Background="#282A2D"><ContentPresenter/></Border>
+            <Border x:Name="Item" Padding="{TemplateBinding Padding}" Background="#282A2D">
+                <TextBlock Text="{TemplateBinding Content}" TextWrapping="Wrap"/>
+            </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsSelected" Value="True"><Setter TargetName="Item" Property="Background" Value="#3B4B62"/></Trigger>
                 <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Item" Property="Background" Value="{StaticResource Hover}"/></Trigger>

@@ -4,6 +4,7 @@ local LrTasks = import "LrTasks"
 local WorkFolder = require "WorkFolder"
 local Worker = require "WorkerSession"
 local Json = require "Json"
+local Printing = require "Printing"
 local child = LrPathUtils.child
 local Inspector = {}
 Inspector.__index = Inspector
@@ -23,7 +24,7 @@ function Inspector:view(photo, recipe, inspection, width, height, version, curre
         if self.folder then LrFileUtils.delete(self.folder) end
         self.folder = WorkFolder(self.session,"inspect-input")
         self.key, self.data, self.sourceKey = nil,nil,nil
-        self.original = self.render.input(photo,self.folder,not zoom and width or nil,not zoom and height or nil,"srgb")
+        self.original = self.render.input(photo,self.folder,not zoom and width or nil,not zoom and height or nil,"prophoto")
         self.sourceKey = sourceKey
     end
     if not current() then return end
@@ -33,23 +34,26 @@ function Inspector:view(photo, recipe, inspection, width, height, version, curre
         self.key=nil
         local data = {folder=WorkFolder(self.folder,"result"),original=self.original}
         self.data=data
-        local fraction
+        local region = {}
         if zoom then
             data.original,data.info=child(data.folder,"roi.tif"),child(data.folder,"region.json")
             Worker.request(self.session,{"crop-input","--input",self.original,"--output",data.original,"--info",data.info,
-                "--box",box,"--x",tostring(inspection.x/100),"--y",tostring(inspection.y/100)},150)
-            fraction=Json.decode(LrFileUtils.readFile(data.info)).fraction
+                "--box",box,"--x",tostring(inspection.x/100),"--y",tostring(inspection.y/100),
+                "--format-mm",tostring(recipe.options.format_mm or 35)},150)
+            region=Json.decode(LrFileUtils.readFile(data.info))
         end
         if not current() then return end
         data.after=child(data.folder,"after.png")
         self.render.film(self.session,data.original,data.after,recipe.film,recipe.paper,recipe.mode,recipe.options,
-            {displayProof=true,inputSpace="srgb",outputSpace="srgb",frameFraction=fraction,paperBorder="none"})
+            {displayProof=true,inputSpace="prophoto",outputSpace="srgb",paperBorder="none",
+             frameFraction=region.fraction,grainKey=Printing.grainKey(photo),
+             grainX=region.origin and region.origin[1],grainY=region.origin and region.origin[2]})
         self.key=key
     end
     if not current() then return end
     local result=WorkFolder(self.session,"inspection")
     local output,hist=child(result,"view.png"),child(result,"histogram.png")
-    local args={"inspect","--before",self.data.original,"--after",self.data.after,"--mode",inspection.mode,
+    local args={"inspect","--before",self.data.original,"--before-space","prophoto","--after",self.data.after,"--mode",inspection.mode,
         "--position",tostring(inspection.divider),"--box",box,"--output",output,"--histogram",hist}
     if self.data.info then args[#args+1]="--info";args[#args+1]=self.data.info end
     local ok,why=LrTasks.pcall(Worker.request,self.session,args,150)

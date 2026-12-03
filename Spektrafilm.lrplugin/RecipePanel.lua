@@ -1,5 +1,6 @@
 local LrFileUtils = import "LrFileUtils"
 local Json = require "Json"
+local T = require("Language").t
 local Panel = {}
 
 local function item(id, title) return { value = id, title = title } end
@@ -15,10 +16,10 @@ local categories = {
 local function category(row) return (row.channel or "color") .. "-" .. (row.type or "negative") end
 
 function Panel.categories(lists)
-    local available, rows = {}, { categories[1] }
+    local available, rows = {all=true}, {}
     for _, film in ipairs(lists.film) do available[category(film)] = true end
-    for i = 2, #categories do
-        if available[categories[i].value] then rows[#rows+1] = categories[i] end
+    for _, group in ipairs(categories) do
+        if available[group.value] then rows[#rows+1] = item(group.value, T(group.title)) end
     end
     return rows
 end
@@ -43,8 +44,8 @@ function Panel.match(p, lists, options, preferPaper)
     p.filmItems, p.film, p.paperItems, p.paper = films, film.value, papers, paper.value
     p.forcedScan = film.type == "positive" or #papers == 0
     p.directScan = p.forcedScan or options.scan == true
-    p.stockHint = p.forcedScan and (film.type == "positive" and "正片直接扫描" or "无兼容相纸，使用胶片直扫")
-        or (recommended and ("推荐相纸 · " .. recommended.title) or "")
+    p.stockHint = p.forcedScan and T(film.type == "positive" and "正片直接扫描" or "无兼容相纸，使用胶片直扫")
+        or (recommended and T("推荐相纸 · %s",recommended.title) or "")
 end
 
 -- Also resolve saved recipes during a batch. A library update can remove a
